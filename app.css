@@ -191,3 +191,45 @@ details.ayuda p { margin: 8px 0 2px; color: var(--fg); line-height: 1.45; }
 .filtroCuentas::-webkit-scrollbar { display: none; }
 .filtroCuentas .chip { flex: none; white-space: nowrap; background: var(--surface); }
 .filtroCuentas .chip.sel { background: var(--pcont); border-color: var(--primary); color: var(--primary); font-weight: 600; }
+
+/* Funciones que vinieron de Android: grupos por comercio, habituales, meses que se tocan, tickets */
+.insignia { position: absolute; right: -6px; bottom: -4px; background: var(--primary); color: var(--on-primary); font-size: 10px; font-weight: 800; border-radius: 8px; padding: 0 5px; line-height: 16px; }
+.cuenta.habitual { width: 172px; padding: 12px; }
+.meses button.col { padding: 4px 0; border-radius: 12px; }
+.meses button.mesSel { background: var(--variant); }
+.oculto { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.btnFoto { position: relative; margin-top: 0; padding: 12px 6px; font-size: 14px; text-align: center; cursor: pointer; }
+#nav button { min-width: 0; flex: 1; padding: 4px 2px; }
+#nav svg { padding: 3px 14px; }
+
+/* Importar: modo deslizar (como en Android). Una tarjeta por comercio: a la derecha carga, a la izquierda descarta. */
+.hoja { overflow-x: hidden; }
+.barra.prog { margin: 10px 0 14px; }
+.barra.prog > div { background: var(--primary); transition: width .2s; }
+.tarjetaD {
+  background: var(--surface); border: 2px solid var(--line); border-radius: 26px; padding: 18px; margin-top: 4px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .12); touch-action: pan-y; transition: transform .22s ease-out, border-color .15s;
+  -webkit-user-select: none; user-select: none; cursor: grab;
+}
+.nomD { font-size: 20px; font-weight: 800; margin: 12px 0 6px; overflow-wrap: anywhere; }
+.montoD { font-size: 30px; font-weight: 800; letter-spacing: -.5px; }
+.pill { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 10px; background: var(--variant); color: var(--muted); margin-right: 6px; white-space: nowrap; }
+.pill.gasto { background: rgba(217, 63, 69, .14); color: var(--expense); }
+.pill.ingreso { background: rgba(21, 128, 61, .14); color: var(--income); }
+.pill.sello { opacity: 0; margin: 0 0 0 4px; }
+.verMovs { display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 14px; border-radius: 14px; margin-top: 14px; font-weight: 600; font-size: 14px; }
+.verMovs svg { width: 18px; height: 18px; flex: none; }
+.accionesD { display: flex; justify-content: space-evenly; align-items: flex-end; margin: 18px 0 4px; }
+.accionesD .et { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.redondo { width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 3px 10px rgba(15, 23, 42, .16); }
+.redondo svg { width: 30px; height: 30px; }
+.redondo.chico { width: 46px; height: 46px; }
+.redondo.chico svg { width: 22px; height: 22px; }
+.redondo:disabled { opacity: .35; }
+.filaD { border-radius: 14px; overflow: hidden; margin-top: 6px; background: var(--variant); }
+.filaD.izq { background: rgba(217, 63, 69, .35); }
+.filaD.der { background: rgba(21, 128, 61, .35); }
+.filaD .frente { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--variant); touch-action: pan-y; transition: transform .2s; -webkit-user-select: none; user-select: none; }
+.filaD.fuera .frente > * { opacity: .5; }
+.filaD .mini { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+.filaD .mini svg { width: 18px; height: 18px; }

@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "26/11 21:53";
+  var VERSION = "03/12 21:06";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -190,6 +190,9 @@
     d.customIncome = d.customIncome || [];
     d.exchanges = d.exchanges || [];
     d.categoryMemory = d.categoryMemory || {};
+    d.ipcOverrides = d.ipcOverrides || {};
+    d.investments = d.investments || [];
+    if (typeof d.portfolioValue !== "number") d.portfolioValue = 0;
     if (typeof d.usdRate !== "number") d.usdRate = 1280;
     if (d.usdAuto === undefined) d.usdAuto = "oficial";
     if (!d.migMixta) {
@@ -309,14 +312,15 @@
     guardar();
     return null;
   }
-  function totalMes(tipo, mes) {
+  /** Total en pesos del mes; con real, ajustado por inflación a pesos de hoy. */
+  function totalMes(tipo, mes, real) {
     var s = 0;
-    data.transactions.forEach(function (t) { if (t.type === tipo && mesDe(t.date) === mes && enFiltro(t)) s += montoPesos(t); });
+    data.transactions.forEach(function (t) { if (t.type === tipo && mesDe(t.date) === mes && enFiltro(t)) s += pesosDe(t, real); });
     return s;
   }
-  function porCategoria(tipo, mes) {
+  function porCategoria(tipo, mes, real) {
     var m = {};
-    data.transactions.forEach(function (t) { if (t.type === tipo && mesDe(t.date) === mes && enFiltro(t)) m[t.category] = (m[t.category] || 0) + montoPesos(t); });
+    data.transactions.forEach(function (t) { if (t.type === tipo && mesDe(t.date) === mes && enFiltro(t)) m[t.category] = (m[t.category] || 0) + pesosDe(t, real); });
     return Object.keys(m).map(function (k) { return [k, m[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
   }
 
@@ -355,6 +359,74 @@
   // ---------- Hojas (paneles que suben) ----------
 
   var hojaAbierta = null;
+  // Íconos del modo deslizar (Material, como en Android).
+  var ICON_D = {
+    cerrar: '<svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
+    ok: '<svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>',
+    deshacer: '<svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>',
+    lista: '<svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>',
+    volver: '<svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>',
+    cartas: '<svg viewBox="0 0 24 24" style="width:18px;height:18px;vertical-align:-3px"><path d="m2.53 19.65 1.34.56v-9.03l-2.43 5.86c-.41 1.02.08 2.19 1.09 2.61zm19.5-3.7L17.07 3.98c-.31-.75-1.04-1.21-1.81-1.23-.26 0-.53.04-.79.15L7.1 5.95c-.75.31-1.21 1.03-1.23 1.8-.01.27.04.54.15.8l4.96 11.97c.31.76 1.05 1.22 1.83 1.23.26 0 .52-.05.77-.15l7.36-3.05c1.02-.42 1.51-1.59 1.09-2.6zM7.88 8.75c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-2 11c0 1.1.9 2 2 2h1.45l-3.45-8.34v6.34z"/></svg>'
+  };
+
+  // Íconos del lector de tickets.
+  var ICON_T = {
+    camara: '<svg viewBox="0 0 24 24" style="width:18px;height:18px;vertical-align:-3px"><circle cx="12" cy="12" r="3.2"/><path d="M9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg>',
+    imagen: '<svg viewBox="0 0 24 24" style="width:18px;height:18px;vertical-align:-3px"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>'
+  };
+
+  // touchmove tiene que poder cancelar el desplazamiento de la página; en iPhones viejos el tercer
+  // parámetro es un booleano, así que se pregunta antes si el navegador entiende { passive }.
+  var noPasivo = false;
+  try {
+    var prueba = Object.defineProperty({}, "passive", { get: function () { noPasivo = { passive: false }; return false; } });
+    window.addEventListener("x-prueba", null, prueba);
+  } catch (e) { noPasivo = false; }
+
+  /**
+   * Arrastre horizontal con el dedo o el mouse. El desplazamiento vertical de la hoja sigue funcionando: recién
+   * se toma el gesto cuando el dedo se movió más de costado que hacia abajo. alMover(dx) en cada movimiento y
+   * alSoltar(dx) al levantar el dedo. Después de arrastrar no cuenta el toque (no elige una categoría sin querer).
+   */
+  function arrastrable(el, alMover, alSoltar) {
+    var x0 = null, y0 = 0, dx = 0, modo = null, sinClick = false;
+    function ini(x, y) { x0 = x; y0 = y; dx = 0; modo = null; }
+    function mover(x, y, ev) {
+      if (x0 == null) return;
+      var mx = x - x0, my = y - y0;
+      if (!modo) {
+        if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+        modo = Math.abs(mx) > Math.abs(my) ? "h" : "v";
+        if (modo === "h") el.style.transition = "none";
+      }
+      if (modo !== "h") return;
+      if (ev.cancelable) ev.preventDefault();
+      dx = mx; alMover(dx);
+    }
+    function fin() {
+      if (x0 == null) return;
+      var era = modo;
+      x0 = null; modo = null;
+      if (era !== "h") return;
+      el.style.transition = "";
+      sinClick = true; setTimeout(function () { sinClick = false; }, 350);
+      alSoltar(dx);
+    }
+    el.addEventListener("touchstart", function (e) { if (e.touches.length === 1) ini(e.touches[0].clientX, e.touches[0].clientY); else x0 = null; }, noPasivo);
+    el.addEventListener("touchmove", function (e) { if (e.touches.length === 1) mover(e.touches[0].clientX, e.touches[0].clientY, e); }, noPasivo);
+    el.addEventListener("touchend", fin);
+    el.addEventListener("touchcancel", function () { if (modo === "h") { dx = 0; } fin(); });
+    el.addEventListener("mousedown", function (e) {
+      if (e.button !== 0) return;
+      ini(e.clientX, e.clientY);
+      function mm(ev) { mover(ev.clientX, ev.clientY, ev); }
+      function mu() { document.removeEventListener("mousemove", mm); document.removeEventListener("mouseup", mu); fin(); }
+      document.addEventListener("mousemove", mm);
+      document.addEventListener("mouseup", mu);
+    });
+    el.addEventListener("click", function (e) { if (sinClick) { sinClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  }
+
   function abrirHoja(html, alMontar) {
     cerrarHoja(true);
     var capa = document.getElementById("capa");
@@ -383,7 +455,9 @@
   var tab = "inicio";
   // Actividad e Informes están juntos: misma pestaña, mismo mes; "vista" elige movimientos o informes.
   // cuenta: "TODO" (todas), "SIN_EXCL" (sin las excluidas del patrimonio) o el id de una cuenta.
-  var act = { vista: "movs", tipo: "EXPENSE", mes: mesActual(), buscar: "", ver: 10, cuenta: "TODO" };
+  // real: informes en pesos de hoy; baseIng: mes base de "¿Tu ingreso le ganó a la inflación?";
+  // agrupar: movimientos agrupados por comercio en vez de por fecha.
+  var act = { vista: "movs", tipo: "EXPENSE", mes: mesActual(), buscar: "", ver: 10, cuenta: "TODO", real: false, baseIng: null, agrupar: false };
   function cuentaEnFiltro(id) {
     if (act.cuenta === "TODO") return true;
     if (act.cuenta === "SIN_EXCL") { var a = cuenta(id); return !(a && a.exclude); }
@@ -395,9 +469,13 @@
   function render() {
     aplicarTema();
     var navs = document.querySelectorAll("#nav button");
-    for (var i = 0; i < navs.length; i++) navs[i].classList.toggle("sel", navs[i].getAttribute("data-tab") === tab);
+    // La inflación no está en la barra: se abre desde Informes o Ajustes y queda marcada la pestaña de origen.
+    var marcada = tab === "inflacion" ? tabVolver : tab;
+    for (var i = 0; i < navs.length; i++) navs[i].classList.toggle("sel", navs[i].getAttribute("data-tab") === marcada);
     if (tab === "inicio") vista.innerHTML = vistaInicio();
     else if (tab === "actividad") vista.innerHTML = vistaActividad();
+    else if (tab === "inversiones") vista.innerHTML = vistaInversiones();
+    else if (tab === "inflacion") { vista.innerHTML = vistaInflacion(); engancharInflacion(); }
     else vista.innerHTML = vistaAjustes();
     var b = document.getElementById("buscar");
     if (b) b.oninput = function () {
@@ -496,6 +574,7 @@
       .concat(cambios.map(function (x) { return { date: x.date, orden: momento(x.id), fx: x }; }))
       .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : b.orden - a.orden; });
   }
+  function nMovs(n) { return n + (n === 1 ? " movimiento" : " movimientos"); }
   function fila(e, mostrarFecha) { return e.fx ? filaCambio(e.fx, mostrarFecha) : filaMov(e.t, mostrarFecha); }
   function movsActividad() {
     var q = normalizar(act.buscar.trim());
@@ -514,6 +593,11 @@
   }
   function listaActividad() {
     var lista = movsActividad();
+    if (act.agrupar && lista.length) {
+      var txs = lista.filter(function (e) { return e.t; }).map(function (e) { return e.t; });
+      var fx = lista.filter(function (e) { return e.fx; });
+      return listaAgrupada(txs) + (fx.length ? '<div class="dia">Compras y ventas de dólares</div><div class="lista">' + fx.map(function (e) { return fila(e, true); }).join("") + "</div>" : "");
+    }
     if (!lista.length) return '<div class="lista"><div class="vacio">' + (act.buscar ? "No hay movimientos que coincidan." : "No hay " + (act.tipo === "EXPENSE" ? "gastos" : "ingresos") + " en " + mesNombre(act.mes).toLowerCase() + ".") + "</div></div>";
     var h = "", dia = null, abierto = false;
     lista.slice(0, act.ver).forEach(function (e) {
@@ -549,13 +633,23 @@
     var total = 0; cats.forEach(function (c) { total += c[1]; });
     var dias = act.mes === mesActual() ? new Date().getDate() : diasDelMes(act.mes);
     var h = segTipo();
+    var neto = totalMes("INCOME", act.mes) - totalMes("EXPENSE", act.mes);
     h += '<div class="tarjeta" style="margin-top:12px"><div class="entre"><div><div class="chico">' + (gasto ? "Gastado" : "Cobrado") + '</div><div style="font-size:28px;font-weight:800;letter-spacing:-.5px">' + plata(total) + "</div></div>" +
-      '<div style="text-align:right"><div class="chico">Promedio diario</div><b>' + plata(total / Math.max(1, dias)) + "</b></div></div>" +
+      (gasto ? '<div style="text-align:right"><div class="chico">Promedio diario</div><b>' + plata(total / Math.max(1, dias)) + "</b></div></div>"
+        : '<div style="text-align:right"><div class="chico">Neto del mes</div><b class="' + (neto >= 0 ? "ingreso" : "gasto") + '">' + plata(neto, "ARS", true) + "</b></div></div>") +
       '<div class="dona">' + dona(cats, total) + "<div style=\"flex:1;min-width:0\">" +
       (cats.length ? cats.slice(0, 5).map(function (c) {
         return '<div class="entre" style="padding:4px 0"><span class="fila" style="gap:8px;min-width:0"><span class="punto" style="background:' + colorCat(c[0]) + '"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(c[0]) + '</span></span><b class="chico" style="color:var(--fg)">' + numero(c[1] / total * 100, 0, false) + "%</b></div>";
       }).join("") : '<div class="chico">Sin movimientos en este período.</div>') + "</div></div></div>";
+    // Habituales (gastos) o recurrentes (ingresos): tocá uno para cargarlo de nuevo.
+    var hab = habituales(act.tipo);
+    if (hab.length) {
+      h += '<div class="entre" style="margin:16px 4px 8px"><b>' + (gasto ? "Habituales" : "Recurrentes") + '</b><span class="muy-chico">Tocá para repetir</span></div><div class="cuentas">' + hab.map(function (t) {
+        return '<button class="cuenta habitual" data-acc="habitual" data-id="' + esc(t.id) + '"><span class="fila" style="gap:10px">' + iconoCat(t.category, 34) + '<span style="min-width:0"><div class="negrita" style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(t.name) + '</div><div class="muy-chico">' + plata(t.amount, monedaTx(t)) + "</div></span></span></button>";
+      }).join("") + "</div>";
+    }
     h += '<div style="margin-top:14px"><input id="buscar" class="buscar" type="search" placeholder="Buscar comercio, concepto o categoría" value="' + esc(act.buscar) + '" autocomplete="off"></div>';
+    h += '<div class="segmento chicoSeg" style="margin-top:10px"><button data-acc="actAgrupar" data-v="0" class="' + (act.agrupar ? "" : "sel") + '">Por fecha</button><button data-acc="actAgrupar" data-v="1" class="' + (act.agrupar ? "sel" : "") + '">Agrupados</button></div>';
     h += '<div id="listaAct">' + listaActividad() + "</div>";
     h += '<button class="fab" data-acc="nuevo" data-tipo="' + act.tipo + '">' + ICON.mas + (gasto ? "Nuevo gasto" : "Nuevo ingreso") + "</button>";
     return h;
@@ -582,31 +676,96 @@
   }
 
   function cuerpoInformes() {
-    var mes = act.mes, ant = mesMover(mes, -1);
-    var ing = totalMes("INCOME", mes), gas = totalMes("EXPENSE", mes), gasAnt = totalMes("EXPENSE", ant);
+    var mes = act.mes, ant = mesMover(mes, -1), real = act.real;
+    var ing = totalMes("INCOME", mes, real), gas = totalMes("EXPENSE", mes, real), gasAnt = totalMes("EXPENSE", ant, real);
     var nIng = data.transactions.filter(function (t) { return t.type === "INCOME" && mesDe(t.date) === mes && enFiltro(t); }).length;
-    var cats = porCategoria("EXPENSE", mes);
+    var cats = porCategoria("EXPENSE", mes, real);
     var ahorro = ing - gas;
-    var h = '<div class="dos" style="margin-top:12px">' +
-      '<div class="tarjeta kpi"><div class="chico"><span class="punto" style="background:var(--info)"></span> Ingresos</div><div class="valor">' + plata(ing) + '</div><div class="muy-chico">' + nIng + " movimientos</div></div>" +
+    // Nominal o en pesos de hoy (cada monto ajustado por inflación), como en Android.
+    var h = '<div class="segmento chicoSeg" style="margin-top:12px"><button data-acc="actReal" data-v="0" class="' + (real ? "" : "sel") + '">Nominal</button><button data-acc="actReal" data-v="1" class="' + (real ? "sel" : "") + '">Pesos de hoy</button></div>' +
+      (real ? '<div class="muy-chico" style="margin:6px 4px 0">Cada monto ajustado por inflación (IPC) a pesos de ' + mesLargo(mesValuacion()) + ".</div>" : "");
+    h += '<div class="dos" style="margin-top:12px">' +
+      '<div class="tarjeta kpi"><div class="chico"><span class="punto" style="background:var(--info)"></span> Ingresos</div><div class="valor">' + plata(ing) + '</div><div class="muy-chico">' + nMovs(nIng) + "</div></div>" +
       '<div class="tarjeta kpi"><div class="chico"><span class="punto" style="background:var(--expense)"></span> Gastos</div><div class="valor">' + plata(gas) + '</div><div class="muy-chico">' +
       (gasAnt > 0 ? (gas >= gasAnt ? "+" : "") + numero((gas - gasAnt) / gasAnt * 100, 1, false) + "% vs mes anterior" : "sin mes anterior") + "</div></div>" +
       '<div class="tarjeta kpi"><div class="chico"><span class="punto" style="background:var(--income)"></span> Ahorro</div><div class="valor ' + (ahorro >= 0 ? "ingreso" : "gasto") + '">' + plata(ahorro, "ARS", true) + '</div><div class="muy-chico">' +
       (ing > 0 ? numero(ahorro / ing * 100, 1, false) + "% del ingreso" : "—") + "</div></div>" +
       '<div class="tarjeta kpi"><div class="chico"><span class="punto" style="background:var(--warning)"></span> Mayor rubro</div><div class="valor">' + (cats.length ? esc(cats[0][0]) : "—") + '</div><div class="muy-chico">' + (cats.length ? plata(cats[0][1]) : "") + "</div></div></div>";
-    h += '<h2>Gastos por categoría</h2><div class="tarjeta">' + (cats.length ? cats.map(function (c) {
-      return '<div class="cat"><div class="entre"><span class="fila" style="gap:8px"><span class="punto" style="background:' + colorCat(c[0]) + '"></span>' + esc(c[0]) + "</span><b>" + plata(c[1]) + '</b></div><div class="b"><div style="width:' + (c[1] / cats[0][1] * 100).toFixed(1) + "%;background:" + colorCat(c[0]) + '"></div></div></div>';
-    }).join("") : '<div class="chico">Sin gastos en este mes.</div>') + "</div>";
+    // Inflación del mes elegido, con acceso a la calculadora y los simuladores.
+    var im = ipcMes(mes);
+    h += '<button class="masAcciones" data-acc="inflacion" style="margin-top:14px"><span class="icono fondo-gasto" style="width:38px;height:38px">' + ICON.gasto + '</span><span style="flex:1"><div style="color:var(--fg)">Inflación de ' + mesLargo(mes) + ": " + (im && im.tasa != null ? pct(im.tasa * 100) : "sin dato") + "</div>" +
+      '<div class="muy-chico" style="font-weight:400">' + (im && im.fuente === "PROYECCION" ? "Proyección REM" : im && im.fuente === "CARGADO" ? "Dato cargado por vos" : "INDEC") + " · calculadora y simuladores</div></span><span>›</span></button>";
+    h += barrasCategoria("Gastos por categoría", cats, "Sin gastos en este mes.");
+    h += barrasCategoria("Ingresos por categoría", porCategoria("INCOME", mes, real), "Sin ingresos en este mes.");
     h += seccionAhorro(mes);
+    // Últimos 6 meses: tocar un mes lo elige (como en Android). Si el mes elegido es viejo, termina en ese mes.
+    var fin6 = mesesEntre(mes, mesActual()) > 5 ? mes : mesActual();
     var seis = [], max = 0;
     for (var i = 5; i >= 0; i--) {
-      var m = mesMover(mes, -i), a = totalMes("INCOME", m), g = totalMes("EXPENSE", m);
+      var m = mesMover(fin6, -i), a = totalMes("INCOME", m, real), g = totalMes("EXPENSE", m, real);
       seis.push([m, a, g]); max = Math.max(max, a, g);
     }
+    var selx = seis.filter(function (x) { return x[0] === mes; })[0];
     h += '<h2>Últimos 6 meses</h2><div class="tarjeta"><div class="fila chico"><span class="punto" style="background:var(--info)"></span>Ingresos <span class="punto" style="background:var(--expense);margin-left:10px"></span>Gastos</div><div class="meses">' +
       seis.map(function (x) {
-        return '<div class="col"><div class="barras"><div style="height:' + (max ? x[1] / max * 120 : 0).toFixed(0) + 'px;background:var(--info)"></div><div style="height:' + (max ? x[2] / max * 120 : 0).toFixed(0) + 'px;background:var(--expense)"></div></div><span class="muy-chico">' + MESES_C[+x[0].slice(5, 7) - 1] + "</span></div>";
-      }).join("") + "</div></div>";
+        return '<button class="col' + (x[0] === mes ? " mesSel" : "") + '" data-acc="actMesIr" data-m="' + x[0] + '"><div class="barras"><div style="height:' + (max ? x[1] / max * 120 : 0).toFixed(0) + 'px;background:var(--info)"></div><div style="height:' + (max ? x[2] / max * 120 : 0).toFixed(0) + 'px;background:var(--expense)"></div></div><span class="muy-chico"' + (x[0] === mes ? ' style="color:var(--fg);font-weight:700"' : "") + ">" + MESES_C[+x[0].slice(5, 7) - 1] + "</span></button>";
+      }).join("") + "</div>" +
+      (selx ? '<div class="muy-chico" style="margin-top:8px">' + mesNombre(mes) + ": ingresos " + plata(selx[1]) + " · gastos " + plata(selx[2]) + "</div>" : "") +
+      '<div class="muy-chico">Tocá un mes para ver su informe.</div></div>';
+    h += tarjetaIngresoReal();
+    // Gastos más grandes y dónde gastás seguido (del mes elegido).
+    var gastosMes = data.transactions.filter(function (t) { return t.type === "EXPENSE" && mesDe(t.date) === mes && enFiltro(t); });
+    if (gastosMes.length) {
+      h += '<h2>Gastos más grandes</h2><div class="lista">' + gastosMes.slice().sort(function (a, b) { return pesosDe(b, real) - pesosDe(a, real); }).slice(0, 5).map(function (t) {
+        return '<button class="mov" data-acc="detalle" data-id="' + esc(t.id) + '">' + iconoCat(t.category) + '<span class="txt"><div class="nom">' + esc(t.name) + '</div><div class="sub">' + fechaCorta(t.date) + " · " + esc(t.category) + '</div></span><span class="der"><div class="m">' + plata(pesosDe(t, real)) + "</div></span></button>";
+      }).join("") + "</div>";
+      var g2 = {};
+      gastosMes.forEach(function (t) { var k = claveGrupo(t); (g2[k] = g2[k] || []).push(t); });
+      var seguido = Object.keys(g2).map(function (k) { return g2[k]; }).filter(function (l) { return l.length > 1; })
+        .map(function (l) { return { l: l, suma: l.reduce(function (s, t) { return s + pesosDe(t, real); }, 0) }; })
+        .sort(function (a, b) { return b.suma - a.suma; }).slice(0, 5);
+      if (seguido.length) {
+        h += '<h2>Dónde gastás seguido</h2><div class="lista">' + seguido.map(function (x) {
+          var u = x.l[0];
+          return '<div class="mov">' + iconoCat(u.category) + '<span class="txt"><div class="nom">' + esc(u.name) + '</div><div class="sub">' + x.l.length + " veces · " + esc(u.category) + '</div></span><span class="der"><div class="m">' + plata(x.suma) + "</div></span></div>";
+        }).join("") + "</div>";
+      }
+    }
+    h += '<button class="btn suave" data-acc="compartir" style="margin-top:18px">Compartir informe de ' + mesNombre(mes) + "</button>";
+    return h;
+  }
+
+  /** Barras horizontales por categoría, con el porcentaje de cada una. */
+  function barrasCategoria(titulo, cats, vacio) {
+    var total = cats.reduce(function (s, c) { return s + c[1]; }, 0);
+    return "<h2>" + titulo + '</h2><div class="tarjeta">' + (cats.length ? cats.map(function (c) {
+      return '<div class="cat"><div class="entre"><span class="fila" style="gap:8px"><span class="punto" style="background:' + colorCat(c[0]) + '"></span>' + esc(c[0]) + '</span><span><b>' + plata(c[1]) + '</b> <span class="muy-chico">' + numero(c[1] / total * 100, 0, false) + '%</span></span></div><div class="b"><div style="width:' + (c[1] / cats[0][1] * 100).toFixed(1) + "%;background:" + colorCat(c[0]) + '"></div></div></div>';
+    }).join("") : '<div class="chico">' + vacio + "</div>") + "</div>";
+  }
+
+  /** "¿Tu ingreso le ganó a la inflación?": el ingreso de cada mes en pesos de hoy contra el de un mes base. */
+  function tarjetaIngresoReal() {
+    var meses = [];
+    for (var i = 11; i >= 0; i--) meses.push(mesMover(mesActual(), -i));
+    var realIng = {};
+    meses.forEach(function (m) { realIng[m] = totalMes("INCOME", m, true); });
+    var con = meses.filter(function (m) { return realIng[m] > 0; });
+    var h = '<h2>¿Tu ingreso le ganó a la inflación?</h2><div class="tarjeta">';
+    if (!con.length) return h + '<div class="chico">Cuando cargues ingresos de distintos meses vas a ver acá si tu ingreso ganó o perdió poder de compra.</div></div>';
+    var base = con.indexOf(act.baseIng) >= 0 ? act.baseIng : con[0], ult = con[con.length - 1];
+    var vari = realIng[ult] / realIng[base] - 1;
+    h += '<div class="negrita ' + (ult === base ? "" : vari >= 0 ? "ingreso" : "gasto") + '" style="font-size:15px">' +
+      (ult === base ? "El último mes con ingresos es el mes base. Elegí un mes anterior para comparar." :
+        "En " + mesLargo(ult) + " tu ingreso " + (vari < 0 ? "perdió" : "ganó") + " " + pct(Math.abs(vari) * 100) + " de poder de compra respecto a " + mesLargo(base) + ".") + "</div>";
+    h += '<div class="muy-chico" style="margin:12px 0 6px">Mes base</div><div class="chips">' + con.map(function (m) {
+      return '<button class="chip' + (m === base ? " sel" : "") + '" data-acc="baseIng" data-m="' + m + '">' + mesCorto(m) + " " + m.slice(2, 4) + "</button>";
+    }).join("") + "</div>";
+    h += '<div class="entre muy-chico" style="margin-top:12px"><span style="flex:1">Mes</span><span style="flex:1.2;text-align:right">En pesos de hoy</span><span style="flex:.8;text-align:right">vs base</span></div>';
+    h += con.slice().reverse().map(function (m) {
+      var v = realIng[m] / realIng[base] - 1;
+      return '<div class="entre" style="padding:6px 0"><span style="flex:1"><div class="' + (m === base ? "negrita" : "") + '" style="font-size:14px">' + mesNombre(m) + '</div><div class="muy-chico">Nominal ' + plata(totalMes("INCOME", m)) + "</div></span>" +
+        '<b style="flex:1.2;text-align:right;font-size:14px">' + plata(realIng[m]) + '</b><b style="flex:.8;text-align:right;font-size:14px" class="' + (m === base ? "" : v >= 0 ? "ingreso" : "gasto") + '">' + (m === base ? '<span class="muy-chico">base</span>' : pct(v * 100, 1, true)) + "</b></div>";
+    }).join("") + "</div>";
     return h;
   }
 
@@ -752,6 +911,7 @@
         : '<label class="campo"><span>Pesos por dólar</span><input id="usd" inputmode="decimal" value="' + esc(plano(data.usdRate)) + '"></label><button class="btn" data-acc="guardarUsd">Guardar cotización</button>') +
       '<div class="chico" style="margin-top:16px;font-weight:600;color:var(--fg)">Cotizaciones de hoy</div><div id="cotizHoy" class="chico" style="margin-top:4px">Cargando…</div></div>';
     setTimeout(pintarCotizacionesHoy, 0);
+    h += '<h2>Herramientas</h2><button class="masAcciones" data-acc="inflacion" style="margin-top:0"><span class="icono fondo-gasto" style="width:38px;height:38px">' + ICON.gasto + '</span><span style="flex:1"><div style="color:var(--fg)">Inflación</div><div class="muy-chico" style="font-weight:400">IPC del INDEC, simuladores y carga del dato mensual</div></span><span>›</span></button>';
     h += '<h2>Categorías propias</h2><div class="tarjeta"><div class="chico" style="margin-bottom:8px">Gastos</div><div class="chips">' +
       (data.customExpense.length ? data.customExpense.map(function (c) { return '<span class="chip"><span class="punto" style="background:' + colorCat(c) + '"></span>' + esc(c) + "</span>"; }).join("") : '<span class="chico">Ninguna</span>') +
       '</div><div class="chico" style="margin:14px 0 8px">Ingresos</div><div class="chips">' +
@@ -814,6 +974,501 @@
     return null;
   }
 
+  // ---------- Inflación (IPC) ----------
+  // Misma serie que data/Ipc.kt: IPC nivel general del INDEC (base diciembre 2016 = 100). Después del último
+  // dato oficial se usa la mediana del REM del BCRA, salvo que el usuario cargue el dato real
+  // (data.ipcOverrides, { "AAAA-MM": 0.021 }, igual que en Android). Los meses se encadenan.
+  var IPC_BASE = "2016-12";
+  var IPC_OFICIAL = [
+    100.0, 101.5859, 103.6859, 106.1476, 108.9667, 110.5301,
+    111.8477, 113.7852, 115.3819, 117.5719, 119.3528, 120.994,
+    124.7956, 126.9887, 130.0606, 133.1054, 136.7512, 139.5893,
+    144.8053, 149.2966, 155.1034, 165.2383, 174.1473, 179.6388,
+    184.2552, 189.6101, 196.7501, 205.9571, 213.0517, 219.5691,
+    225.537, 230.494, 239.6077, 253.7102, 262.0661, 273.2158,
+    283.4442, 289.8299, 295.666, 305.5515, 310.1243, 314.9087,
+    321.9738, 328.2014, 337.0632, 346.6207, 359.657, 371.0211,
+    385.8826, 401.5071, 415.8595, 435.8657, 453.6503, 468.725,
+    483.6049, 498.0987, 510.3942, 528.4968, 547.0802, 560.9184,
+    582.4575, 605.0317, 633.4341, 676.0566, 716.9399, 753.147,
+    793.0278, 851.761, 911.1316, 967.3076, 1028.706, 1079.2787,
+    1134.5875, 1202.979, 1282.7091, 1381.1601, 1497.2147, 1613.5895,
+    1709.6115, 1818.0838, 2044.2832, 2304.9242, 2496.273, 2816.0628,
+    3533.1922, 4261.5324, 4825.7881, 5357.0929, 5830.2271, 6073.7165,
+    6351.7145, 6607.7479, 6883.4412, 7122.2421, 7313.9542, 7491.4314,
+    7694.0075, 7864.1257, 8052.9927, 8353.3158, 8585.6078, 8714.4871,
+    8855.5681, 9023.973, 9193.2441, 9384.0922, 9603.8623, 9841.3581,
+    10121.3715, 10413.0309, 10714.6255, 11077.0608, 11363.0904, 11607.3937,
+    11826.4103, 12076.3937, 12276.766
+  ];
+  /** Relevamiento de Expectativas de Mercado (BCRA): mediana de la variación mensual esperada. */
+  var IPC_REM = { "2026-09": 0.018, "2026-10": 0.017, "2026-11": 0.016, "2026-12": 0.01776387951127933, "2027-01": 0.016, "2027-02": 0.016 };
+
+  function mesesEntre(a, b) { return (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7)); }
+  function diasEntre(a, b) {
+    var x = a.split("-"), y = b.split("-");
+    return Math.round((Date.UTC(+y[0], +y[1] - 1, +y[2]) - Date.UTC(+x[0], +x[1] - 1, +x[2])) / 86400000);
+  }
+  var ipcCache = null, ipcClave = null;
+  /** [{mes, indice, tasa, fuente: "OFICIAL" | "CARGADO" | "PROYECCION"}], de diciembre 2016 en adelante. */
+  function serieIpc() {
+    var ov = data.ipcOverrides || {}, clave = JSON.stringify(ov);
+    if (ipcCache && ipcClave === clave) return ipcCache;
+    var lista = IPC_OFICIAL.map(function (v, i) { return { mes: mesMover(IPC_BASE, i), indice: v, tasa: i ? v / IPC_OFICIAL[i - 1] - 1 : null, fuente: "OFICIAL" }; });
+    var m = mesMover(IPC_BASE, IPC_OFICIAL.length);
+    for (var n = 0; n < 600; n++) {
+      var usr = typeof ov[m] === "number" ? ov[m] : null;
+      var tasa = usr != null ? usr : IPC_REM[m];
+      if (tasa == null) break;
+      lista.push({ mes: m, indice: lista[lista.length - 1].indice * (1 + tasa), tasa: tasa, fuente: usr != null ? "CARGADO" : "PROYECCION" });
+      m = mesMover(m, 1);
+    }
+    ipcCache = lista; ipcClave = clave;
+    return lista;
+  }
+  function ipcMes(m) { var s = serieIpc(), i = mesesEntre(s[0].mes, m); return i >= 0 && i < s.length ? s[i] : null; }
+  function ipcIndice(m) { var x = ipcMes(m); return x ? x.indice : null; }
+  /** Último mes con dato real (oficial o cargado por el usuario). */
+  function ipcUltimoReal() { var s = serieIpc(); for (var i = s.length - 1; i >= 0; i--) if (s[i].fuente !== "PROYECCION") return s[i]; return s[0]; }
+  function ipcUltimo() { var s = serieIpc(); return s[s.length - 1].mes; }
+  /** Mes contra el que se expresan los "pesos de hoy": el actual, o el último con dato si la serie no llega. */
+  function mesValuacion() { var a = mesActual(), u = ipcUltimo(); return a < u ? a : u; }
+  function factorIpc(de, a) { var x = ipcIndice(de), y = ipcIndice(a); return x && y ? y / x : null; }
+  function interanual(m) { var f = factorIpc(mesMover(m, -12), m); return f == null ? null : f - 1; }
+  function acumuladoAnio(m) { var f = factorIpc((+m.slice(0, 4) - 1) + "-12", m); return f == null ? null : f - 1; }
+  function usaProyeccion(a, b) {
+    if (a > b) { var t = a; a = b; b = t; }
+    return serieIpc().some(function (x) { return x.mes > a && x.mes <= b && x.fuente === "PROYECCION"; });
+  }
+  /** Índice diario: dentro de cada mes la inflación se reparte en partes iguales por día (interés compuesto). */
+  function ipcDiario(f) {
+    var m = mesDe(f), s = serieIpc(), dia = +f.slice(8, 10), largo = diasDelMes(m);
+    if (m === s[0].mes) return dia === largo ? s[0].indice : null;
+    var ant = ipcIndice(mesMover(m, -1)), cur = ipcIndice(m);
+    if (!ant || !cur) return null;
+    return ant * Math.pow(cur / ant, dia / largo);
+  }
+  /** Factor para expresar un monto de esa fecha en pesos de hoy (1 si falta el IPC). */
+  function factorHoy(fecha) { var f = factorIpc(mesDe(fecha), mesValuacion()); return f == null ? 1 : f; }
+  /** Monto en pesos; con real, ajustado por inflación a pesos de hoy. */
+  function pesosDe(t, real) { return montoPesos(t) * (real ? factorHoy(t.date) : 1); }
+  function pct(v, dec, signo) { return (signo && v > 0 ? "+" : "") + numero(v, dec == null ? 1 : dec, false) + "%"; }
+  function mesLargo(m) { return MESES[+m.slice(5, 7) - 1] + " " + m.slice(0, 4); }
+  function mesCorto(m) { var t = MESES_C[+m.slice(5, 7) - 1]; return t.charAt(0).toUpperCase() + t.slice(1); }
+
+  // Pantalla de inflación (como InflationScreen.kt). Se abre desde Informes o desde Ajustes.
+  var inf = { modo: "ACTUALIZAR", gran: "MES", monto: "1000000", fecha: sumarDias(hoy(), -365), pfMonto: "500000", pfTna: "38", pfInf: null, pfDias: 30, dato: "" };
+  var tabVolver = "actividad";
+
+  function vistaInflacion() {
+    var ult = ipcUltimoReal(), ia = interanual(ult.mes), ac = acumuladoAnio(ult.mes);
+    var proy = serieIpc().filter(function (x) { return x.fuente === "PROYECCION"; }).slice(0, 3);
+    var h = '<div class="fila" style="margin-top:6px"><button class="btnAyuda" data-acc="volverTab" aria-label="Volver">‹</button><div><h1 style="margin:0">Inflación</h1><div class="chico">IPC INDEC · proyección REM</div></div></div>';
+    h += '<div class="hero" style="margin-top:14px"><div style="opacity:.85">Inflación de ' + mesLargo(ult.mes) + (ult.fuente === "CARGADO" ? " (cargada por vos)" : "") + "</div>" +
+      '<div class="monto">' + pct((ult.tasa || 0) * 100) + "</div>" +
+      '<div class="fila" style="gap:24px;margin-top:6px"><div><div style="opacity:.7;font-size:12px">Interanual</div><b style="color:var(--accent)">' + (ia == null ? "—" : pct(ia * 100)) + "</b></div>" +
+      '<div><div style="opacity:.7;font-size:12px">Acumulada ' + ult.mes.slice(0, 4) + '</div><b style="color:var(--accent)">' + (ac == null ? "—" : pct(ac * 100)) + "</b></div></div>" +
+      (proy.length ? '<div style="opacity:.7;font-size:12px;margin-top:12px">Proyección REM: ' + proy.map(function (x) { return mesCorto(x.mes) + " " + pct(x.tasa * 100); }).join(" · ") + "</div>" : "") + "</div>";
+
+    // Simulador (actualizar o deflactar un monto, por mes o por día).
+    h += '<h2>Simulador</h2><div class="tarjeta"><div class="segmento">' + [["ACTUALIZAR", "Actualizar"], ["DEFLACTAR", "Deflactar"]].map(function (o) {
+      return '<button data-acc="infModo" data-v="' + o[0] + '" class="' + (inf.modo === o[0] ? "sel" : "") + '">' + o[1] + "</button>";
+    }).join("") + '</div><div class="segmento chicoSeg" style="margin-top:8px">' + [["MES", "Por mes"], ["DIA", "Por día"]].map(function (o) {
+      return '<button data-acc="infGran" data-v="' + o[0] + '" class="' + (inf.gran === o[0] ? "sel" : "") + '">' + o[1] + "</button>";
+    }).join("") + "</div>" +
+      '<div class="chico" style="margin-top:10px">' + (inf.modo === "ACTUALIZAR" ? "¿Cuánto vale hoy un monto del pasado? (ej: cuánto tendrías que cobrar hoy para mantener tu sueldo)" : "Si hoy tenés un monto, ¿cuántos pesos de esa fecha representaban el mismo poder de compra?") + "</div>" +
+      '<label class="campo"><span>' + (inf.modo === "ACTUALIZAR" ? "Monto en pesos de esa fecha" : "Monto en pesos de hoy") + '</span><input id="infMonto" inputmode="decimal" value="' + esc(inf.monto) + '"></label>' +
+      '<label class="campo"><span>Fecha</span><input id="infFecha" type="date" min="2016-12-31" max="' + hoy() + '" value="' + inf.fecha + '"></label>' +
+      '<div class="detalle" id="infRes"></div></div>';
+
+    // Inflación mensual: los últimos 12 meses con dato y la proyección.
+    var conTasa = serieIpc().filter(function (x) { return x.tasa != null; });
+    var fin = -1;
+    conTasa.forEach(function (x, i) { if (x.fuente !== "PROYECCION") fin = i; });
+    var vistos = conTasa.slice(Math.max(0, fin - 11), Math.min(conTasa.length, fin + 4));
+    var max = 0;
+    vistos.forEach(function (x) { max = Math.max(max, x.tasa); });
+    h += '<h2>Inflación mensual</h2><div class="tarjeta"><div class="fila chico"><span class="punto" style="background:var(--expense)"></span>INDEC / cargado <span class="punto" style="background:var(--expense);opacity:.35;margin-left:10px"></span>Proyección REM</div>' +
+      '<div class="meses" style="gap:4px">' + vistos.map(function (x) {
+        return '<div class="col"><div class="barras"><div style="width:14px;height:' + Math.max(2, Math.round(x.tasa / (max || 1) * 110)) + "px;background:var(--expense)" + (x.fuente === "PROYECCION" ? ";opacity:.35" : "") + '"></div></div><span class="muy-chico">' + mesCorto(x.mes).charAt(0) + "</span></div>";
+      }).join("") + "</div>" +
+      vistos.slice(-6).reverse().map(function (x) {
+        var t = mesLargo(x.mes);
+        return '<div class="clave"><span>' + t.charAt(0).toUpperCase() + t.slice(1) + (x.fuente === "PROYECCION" ? " (REM)" : x.fuente === "CARGADO" ? " (cargado)" : "") + "</span><span>" + pct(x.tasa * 100) + "</span></div>";
+      }).join("") + "</div>";
+
+    // Cargar el dato del INDEC cuando sale.
+    var sig = mesMover(ult.mes, 1);
+    var cargados = Object.keys(data.ipcOverrides || {}).sort();
+    h += '<h2>Cargar dato del INDEC</h2><div class="tarjeta"><div class="chico">El INDEC publica el IPC a mediados de cada mes. Cuando salga el de ' + mesLargo(sig) + ", cargalo acá para reemplazar la proyección.</div>" +
+      '<label class="campo"><span>Inflación de ' + mesLargo(sig) + ' (%)</span><input id="infDato" inputmode="decimal" placeholder="Ej: 2,1" value="' + esc(inf.dato) + '"></label>' +
+      '<button class="btn" data-acc="infGuardarDato" data-m="' + sig + '">Guardar ' + mesLargo(sig) + "</button>" +
+      (cargados.length ? '<div class="negrita" style="margin-top:14px;font-size:14px">Cargados por vos</div>' + cargados.map(function (m, i) {
+        var t = mesLargo(m);
+        return '<div class="clave" style="align-items:center"><span>' + t.charAt(0).toUpperCase() + t.slice(1) + '</span><span class="fila" style="gap:8px">' + pct(data.ipcOverrides[m] * 100, 2) +
+          // Solo se puede borrar el último, para no dejar huecos en la serie.
+          (i === cargados.length - 1 ? '<button class="gasto" data-acc="infBorrarDato" data-m="' + m + '" aria-label="Borrar ' + t + '">✕</button>' : "") + "</span></div>";
+      }).join("") : "") + "</div>";
+
+    // Plazo fijo contra la inflación.
+    if (inf.pfInf == null) { var esp = proy.length ? proy[0].tasa : (ult.tasa || 0.02); inf.pfInf = plano(r2(esp * 100)); }
+    h += '<h2>Plazo fijo vs inflación</h2><div class="tarjeta">' +
+      '<label class="campo"><span>Monto a invertir</span><input id="pfMonto" inputmode="decimal" value="' + esc(inf.pfMonto) + '"></label>' +
+      '<div class="dos" style="gap:8px"><label class="campo" style="margin:0"><span>TNA (%)</span><input id="pfTna" inputmode="decimal" value="' + esc(inf.pfTna) + '"></label>' +
+      '<label class="campo" style="margin:0"><span>Inflación mensual (%)</span><input id="pfInf" inputmode="decimal" value="' + esc(inf.pfInf) + '"></label></div>' +
+      '<div class="segmento chicoSeg" style="margin-top:10px">' + [30, 60, 90, 180, 365].map(function (d) {
+        return '<button data-acc="pfDias" data-v="' + d + '" class="' + (inf.pfDias === d ? "sel" : "") + '">' + d + "d</button>";
+      }).join("") + '</div><div class="detalle" id="pfRes"></div></div>';
+    return h;
+  }
+
+  function engancharInflacion() {
+    function sim() {
+      var cont = document.getElementById("infRes");
+      if (!cont) return;
+      var a = leerMonto(inf.monto) || 0, mensual = inf.gran === "MES", f = inf.fecha;
+      var hoyF = hoy(), finSerie = ipcUltimo() + "-" + String(diasDelMes(ipcUltimo())).padStart(2, "0");
+      var antes = mensual ? ipcIndice(mesDe(f)) : ipcDiario(f);
+      var ahora = mensual ? ipcIndice(mesValuacion()) : ipcDiario(hoyF < finSerie ? hoyF : finSerie);
+      var etiqueta = mensual ? mesLargo(mesDe(f)) : fechaLarga(f);
+      var en = (mensual ? "en " : "el ") + etiqueta, de = (mensual ? "de " : "del ") + etiqueta;
+      if (!antes || !ahora) { cont.innerHTML = '<div class="error">No hay IPC para esa fecha. La serie va de diciembre 2016 a ' + mesLargo(ipcUltimo()) + ".</div>"; return; }
+      var act2 = inf.modo === "ACTUALIZAR", res = act2 ? a * ahora / antes : a * antes / ahora;
+      cont.innerHTML = '<div class="chico">' + (act2 ? "Equivale hoy a" : "Equivalía " + en + " a") + '</div><div style="font-size:28px;font-weight:800;letter-spacing:-.5px">' + plata(res) + "</div>" +
+        '<div style="font-size:14px;margin-top:4px">' + (act2 ? "Lo que " + en + " costaba " + plata(a) + ", hoy cuesta " + plata(res) + "." : "Tus " + plata(a) + " de hoy equivalen a tener " + plata(res) + " en el bolsillo " + de + ".") + "</div>" +
+        '<div class="clave" style="margin-top:8px"><span>Inflación acumulada</span><span class="gasto">' + pct((ahora / antes - 1) * 100, 1, true) + "</span></div>" +
+        (usaProyeccion(mesDe(f), mesValuacion()) ? '<div class="muy-chico">Incluye la proyección del REM para los meses sin dato oficial.</div>' : "");
+    }
+    function pf() {
+      var cont = document.getElementById("pfRes");
+      if (!cont) return;
+      var a = leerMonto(inf.pfMonto) || 0, t = leerMonto(inf.pfTna) || 0, i = leerMonto(inf.pfInf) || 0, d = inf.pfDias;
+      var tasaNom = t / 100 * d / 365, interes = a * tasaNom;
+      var infPer = Math.pow(1 + i / 100, d / 30) - 1;
+      var real = ((1 + tasaNom) / (1 + infPer) - 1) * 100;
+      var tea = (Math.pow(1 + t / 100 * 30 / 365, 365 / 30) - 1) * 100;
+      cont.innerHTML = '<div class="clave"><span>Interés (' + d + 'd)</span><span class="ingreso">+' + plata(interes) + " (" + pct(tasaNom * 100, 2) + ")</span></div>" +
+        '<div class="clave"><span>Inflación esperada (' + d + 'd)</span><span class="gasto">' + plata(a * infPer) + " (" + pct(infPer * 100, 2) + ")</span></div>" +
+        '<div class="clave"><span>TEA (renovando cada 30d)</span><span>' + pct(tea, 1) + "</span></div>" +
+        '<div class="clave" style="border-top:1px solid var(--line);margin-top:4px;padding-top:8px"><span class="negrita" style="color:var(--fg)">Tasa real</span><span class="' + (real >= 0 ? "ingreso" : "gasto") + '">' + pct(real, 2, true) + "</span></div>" +
+        '<div class="chico negrita ' + (real >= 0 ? "ingreso" : "gasto") + '">' + (real >= 0 ? "Ganás poder de compra." : "Perdés poder de compra frente a la inflación.") + "</div>";
+    }
+    function enlazar(id, campo, fn) {
+      var el = document.getElementById(id);
+      if (el) el[id === "infFecha" ? "onchange" : "oninput"] = function () { if (id === "infFecha" && !el.value) return; inf[campo] = el.value; fn(); };
+    }
+    enlazar("infMonto", "monto", sim); enlazar("infFecha", "fecha", sim);
+    enlazar("pfMonto", "pfMonto", pf); enlazar("pfTna", "pfTna", pf); enlazar("pfInf", "pfInf", pf);
+    var dato = document.getElementById("infDato");
+    if (dato) dato.oninput = function () { inf.dato = dato.value; };
+    sim(); pf();
+  }
+
+  // ---------- Inversiones (como InvestmentsScreen.kt y data/Portfolio.kt) ----------
+  // Aporte = plata que pasás a inversiones; retiro = plata que sacás. Se guardan en data.investments con el
+  // mismo formato que Android: {id, kind: APORTE|RETIRO, date, category, description, amount}.
+  var CAT_INVERSION = ["Acciones y CEDEARs", "Bonos", "Fondos comunes (FCI)", "Dólares", "Cripto", "Otras inversiones"];
+  var COLOR_INVERSION = { "Acciones y CEDEARs": "#3B82F6", "Bonos": "#14B8A6", "Fondos comunes (FCI)": "#6366F1", "Dólares": "#22C55E", "Cripto": "#F59E0B", "Otras inversiones": "#8B95A1" };
+
+  /** Tasa interna de retorno anual (como XIRR de Excel, años de 365 días). null si no cambia de signo o no converge. */
+  function xirr(flujos) {
+    if (!flujos.some(function (f) { return f[1] > 0; }) || !flujos.some(function (f) { return f[1] < 0; })) return null;
+    var d0 = flujos.reduce(function (m, f) { return f[0] < m ? f[0] : m; }, flujos[0][0]);
+    var t = flujos.map(function (f) { return diasEntre(d0, f[0]) / 365; }), v = flujos.map(function (f) { return f[1]; });
+    function npv(r) { var s = 0; for (var i = 0; i < v.length; i++) s += v[i] / Math.pow(1 + r, t[i]); return s; }
+    function dnpv(r) { var s = 0; for (var i = 0; i < v.length; i++) s += -t[i] * v[i] / Math.pow(1 + r, t[i] + 1); return s; }
+    // Newton desde 10%; si no converge, bisección.
+    var r = 0.1;
+    for (var k = 0; k < 100; k++) {
+      var f = npv(r), d = dnpv(r);
+      if (d === 0 || !isFinite(f)) break;
+      var sig = r - f / d;
+      if (sig <= -0.999999 || !isFinite(sig)) break;
+      if (Math.abs(sig - r) < 1e-10) return sig;
+      r = sig;
+    }
+    var lo = -0.999999, hi = 1;
+    while (npv(lo) * npv(hi) > 0 && hi < 1e7) hi *= 2;
+    if (npv(lo) * npv(hi) > 0) return null;
+    for (var j = 0; j < 300; j++) { var mid = (lo + hi) / 2; if (npv(lo) * npv(mid) <= 0) hi = mid; else lo = mid; }
+    return (lo + hi) / 2;
+  }
+
+  /** Rendimiento real de la cartera: cada flujo se ajusta por IPC hasta la fecha de valuación y se busca la tasa anual. */
+  function analizarCartera() {
+    var fechaVal = data.portfolioValueDate || hoy(), valor = data.portfolioValue || 0;
+    var flujos = (data.investments || []).filter(function (f) { return f.date <= fechaVal; }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    var iVal = ipcIndice(mesDe(fechaVal)), faltan = 0;
+    function conSigno(f) { return f.kind === "APORTE" ? -f.amount : f.amount; }
+    var reales = flujos.map(function (f) {
+      var i = ipcIndice(mesDe(f.date));
+      if (!i || !iVal) { faltan++; return conSigno(f); }
+      return conSigno(f) * iVal / i;
+    });
+    var nom = flujos.map(function (f) { return [f.date, conSigno(f)]; }).concat([[fechaVal, valor]]);
+    var rea = flujos.map(function (f, i) { return [f.date, reales[i]]; }).concat([[fechaVal, valor]]);
+    var infAnual = null;
+    if (flujos.length) {
+      var dd = diasEntre(flujos[0].date, fechaVal), de = ipcIndice(mesDe(flujos[0].date));
+      if (dd > 0 && de && iVal) infAnual = Math.pow(iVal / de, 365 / dd) - 1;
+    }
+    var bench = -reales.reduce(function (s, v) { return s + v; }, 0);
+    var aportado = 0, retirado = 0;
+    flujos.forEach(function (f) { if (f.kind === "APORTE") aportado += f.amount; else retirado += f.amount; });
+    return {
+      cant: flujos.length, aportado: aportado, retirado: retirado,
+      tirNominal: flujos.length ? xirr(nom) : null, tirReal: flujos.length ? xirr(rea) : null,
+      infAnual: infAnual, referencia: bench, valor: valor, faltan: faltan,
+      diferencia: valor - bench, difPct: bench !== 0 ? valor / bench - 1 : null
+    };
+  }
+
+  function vistaInversiones() {
+    var r = analizarCartera(), lista = data.investments || [];
+    var h = '<h1>Inversiones</h1><div class="chico" style="margin:-8px 0 14px">Rendimiento real de tu cartera</div>';
+    h += '<button class="hero" data-acc="invValor" style="display:block;width:100%;text-align:left;color:var(--on-hero)"><div class="entre"><span style="opacity:.85">Valor actual de la cartera</span><span style="opacity:.8">✎</span></div>' +
+      '<div class="monto">' + plata(data.portfolioValue || 0) + '</div><div style="opacity:.7;font-size:12px">' +
+      (data.portfolioValueDate ? "Valuada el " + fechaLarga(data.portfolioValueDate) + " · tocá para actualizar" : "Tocá para cargar cuánto vale hoy todo lo invertido") + "</div>" +
+      '<div class="fila" style="gap:24px;margin-top:14px"><div><div style="opacity:.7;font-size:12px">Aportado</div><b style="color:var(--accent)">' + plata(r.aportado) + '</b></div><div><div style="opacity:.7;font-size:12px">Retirado</div><b style="color:var(--accent)">' + plata(r.retirado) + "</b></div></div></button>";
+    if (r.cant > 0) {
+      var gana = r.diferencia > 0;
+      h += '<div class="tarjeta" style="margin-top:14px"><div class="entre"><b style="font-size:16px">¿Le ganaste a la inflación?</b><span class="etiqueta" style="font-size:14px;padding:5px 14px;' +
+        (gana ? "background:rgba(21,128,61,.14);color:var(--income)" : "background:rgba(220,38,38,.14);color:var(--expense)") + '">' + (gana ? "Sí" : "No") + "</span></div>" +
+        '<div class="chico" style="margin-top:10px">Si cada aporte hubiera seguido al IPC tendrías ' + plata(r.referencia) + ". Tu cartera vale " + plata(r.valor) + ": " +
+        (r.diferencia >= 0 ? "le ganaste por " : "perdiste ") + plata(Math.abs(r.diferencia)) + (r.difPct != null ? " (" + pct(r.difPct * 100, 1, true) + ")" : "") + " en pesos de hoy.</div>" +
+        '<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:6px">' +
+        '<div class="clave"><span>Rendimiento nominal anual</span><span>' + (r.tirNominal == null ? "—" : pct(r.tirNominal * 100)) + "</span></div>" +
+        '<div class="clave"><span>Rendimiento real anual</span><span class="' + (r.tirReal == null ? "" : r.tirReal >= 0 ? "ingreso" : "gasto") + '">' + (r.tirReal == null ? "—" : pct(r.tirReal * 100, 1, true)) + "</span></div>" +
+        '<div class="clave"><span>Inflación anualizada del período</span><span class="gasto">' + (r.infAnual == null ? "—" : pct(r.infAnual * 100)) + "</span></div></div>" +
+        (r.faltan ? '<div class="muy-chico" style="color:var(--warning)">' + r.faltan + " movimientos no tienen IPC para su mes y se tomaron sin ajustar.</div>" : "") +
+        (!(data.portfolioValue > 0) ? '<div class="muy-chico" style="color:var(--warning);margin-top:4px">Cargá el valor actual de la cartera (tarjeta de arriba) para que el cálculo tenga sentido.</div>' : "") + "</div>";
+    }
+    h += '<div class="entre"><h2>Aportes y retiros</h2><span class="chico">' + nMovs(lista.length) + "</span></div>";
+    h += '<div class="lista">' + (lista.length ? lista.map(function (f) {
+      var col = COLOR_INVERSION[f.category] || "#8B95A1", aporte = f.kind === "APORTE";
+      return '<button class="mov" data-acc="invDetalle" data-id="' + esc(f.id) + '"><span class="icono" style="background:' + col + "22;color:" + col + ';font-weight:800">' + esc(f.category.charAt(0)) + "</span>" +
+        '<span class="txt"><div class="nom">' + esc(f.description || f.category) + '</div><div class="sub">' + (aporte ? "Aporte" : "Retiro") + " · " + esc(f.category) + "</div></span>" +
+        '<span class="der"><div class="m">' + (aporte ? "+" : "−") + plata(f.amount) + '</div><div class="muy-chico">' + fechaCorta(f.date) + "</div></span></button>";
+    }).join("") : '<div class="vacio">Todavía no cargaste inversiones.<br>Registrá cada aporte (plata que pasás a inversiones) y cada retiro con el botón <b>Nuevo aporte</b>.</div>') + "</div>";
+    h += '<div class="tarjeta" style="margin-top:14px"><b style="font-size:14px">ⓘ Cómo se calcula</b><div class="chico" style="margin-top:6px">Cada aporte y retiro se ajusta por IPC hasta la fecha de valuación (pesos de hoy). ' +
+      "Con esos flujos y el valor actual se busca la tasa anual que los iguala (XIRR): con montos nominales da el rendimiento nominal; con pesos de hoy, el real. " +
+      "Los ingresos y gastos no entran acá. Con pocos meses de datos la tasa anualizada puede verse exagerada.</div></div>";
+    h += '<button class="fab" data-acc="invNuevo">' + ICON.mas + "Nuevo aporte</button>";
+    return h;
+  }
+
+  function hojaInversion() {
+    var st = { kind: "APORTE", monto: "", cat: CAT_INVERSION[0], desc: "", fecha: hoy() };
+    function montar(hoja) {
+      var h = '<h3>Nuevo movimiento de inversión</h3><div class="segmento">' + [["APORTE", "Aporte"], ["RETIRO", "Retiro"]].map(function (o) {
+        return '<button data-i="kind" data-v="' + o[0] + '" class="' + (st.kind === o[0] ? "sel" : "") + '">' + o[1] + "</button>";
+      }).join("") + '</div><div class="chico" style="margin-top:8px">' + (st.kind === "APORTE" ? "Plata que pasás a inversiones." : "Plata que sacás de inversiones.") + "</div>" +
+        '<div class="montoGrande"><div class="chico">Monto</div><input id="iMonto" inputmode="decimal" placeholder="$ 0" value="' + esc(st.monto) + '" autocomplete="off"></div>' +
+        '<div class="chips">' + CAT_INVERSION.map(function (c) {
+          return '<button class="chip' + (st.cat === c ? " sel" : "") + '" data-i="cat" data-v="' + esc(c) + '"><span class="punto" style="background:' + COLOR_INVERSION[c] + '"></span>' + esc(c) + "</button>";
+        }).join("") + "</div>" +
+        '<label class="campo"><span>Descripción (opcional)</span><input id="iDesc" value="' + esc(st.desc) + '" placeholder="Ej: Compra de CEDEARs"></label>' +
+        '<div class="entre" style="margin-top:12px"><b class="chico" style="color:var(--fg)">Fecha · ' + fechaLarga(st.fecha) + '</b></div><div class="chips" style="margin-top:8px">' +
+        '<button class="chip' + (st.fecha === hoy() ? " sel" : "") + '" data-i="fecha" data-v="' + hoy() + '">Hoy</button>' +
+        '<button class="chip' + (st.fecha === sumarDias(hoy(), -1) ? " sel" : "") + '" data-i="fecha" data-v="' + sumarDias(hoy(), -1) + '">Ayer</button>' +
+        '<label class="chip" style="position:relative">Elegir…<input id="iFecha" type="date" value="' + st.fecha + '" max="' + hoy() + '" style="position:absolute;inset:0;opacity:0;width:100%"></label></div>' +
+        '<div class="error" id="iError"></div><button class="btn" data-i="guardar">Guardar</button>';
+      hoja.innerHTML = '<div class="asa"></div>' + h;
+      hoja.querySelector("#iMonto").oninput = function (e) { st.monto = e.target.value; };
+      hoja.querySelector("#iDesc").oninput = function (e) { st.desc = e.target.value; };
+      hoja.querySelector("#iFecha").onchange = function (e) { if (e.target.value) { st.fecha = e.target.value; montar(hoja); } };
+      hoja.onclick = function (e) {
+        var b = e.target.closest ? e.target.closest("[data-i]") : null;
+        if (!b) return;
+        var k = b.getAttribute("data-i"), v = b.getAttribute("data-v");
+        if (k === "kind") { st.kind = v; montar(hoja); }
+        else if (k === "cat") { st.cat = v; montar(hoja); }
+        else if (k === "fecha") { st.fecha = v; montar(hoja); }
+        else if (k === "guardar") {
+          var a = leerMonto(st.monto);
+          if (a == null || !(a > 0)) { hoja.querySelector("#iError").textContent = "Ingresá un monto mayor a cero."; return; }
+          data.investments = (data.investments || []).concat([{ id: nuevoId("inv"), kind: st.kind, date: st.fecha, category: st.cat, description: st.desc.trim(), amount: r2(a) }])
+            .sort(function (x, y) { return x.date < y.date ? 1 : x.date > y.date ? -1 : 0; });
+          guardar(); cerrarHoja(); render();
+          aviso((st.kind === "APORTE" ? "Aporte" : "Retiro") + " de " + plata(a) + " registrado.");
+        }
+      };
+    }
+    abrirHoja("", montar);
+  }
+
+  function hojaValorCartera() {
+    abrirHoja("<h3>Valor actual de la cartera</h3><div class=\"chico\">Cuánto vale hoy todo lo que tenés invertido (sumá el saldo de cada inversión).</div>" +
+      '<label class="campo"><span>Valor de hoy</span><input id="vcMonto" inputmode="decimal" value="' + (data.portfolioValue > 0 ? esc(plano(data.portfolioValue)) : "") + '" placeholder="$ 0"></label>' +
+      '<div class="muy-chico">Se guarda con fecha de hoy (' + fechaLarga(hoy()) + ").</div><div class=\"error\" id=\"vcError\"></div><button class=\"btn\" id=\"vcGuardar\">Guardar</button>", function (hoja) {
+        hoja.querySelector("#vcGuardar").onclick = function () {
+          var v = leerMonto(hoja.querySelector("#vcMonto").value);
+          if (v == null || v < 0) { hoja.querySelector("#vcError").textContent = "Ingresá un valor válido."; return; }
+          // Un valor de 0 equivale a "sin cartera": se borra también la fecha de valuación.
+          data.portfolioValue = r2(v); data.portfolioValueDate = v > 0 ? hoy() : null;
+          guardar(); cerrarHoja(); render(); aviso("Valor de la cartera actualizado.");
+        };
+      });
+  }
+
+  function hojaDetalleInversion(id) {
+    var f = (data.investments || []).filter(function (x) { return x.id === id; })[0];
+    if (!f) return;
+    var aporte = f.kind === "APORTE";
+    abrirHoja('<h3>' + (aporte ? "Aporte" : "Retiro") + "</h3>" +
+      '<div class="clave"><span>Monto</span><span>' + plata(f.amount) + '</span></div><div class="clave"><span>Categoría</span><span>' + esc(f.category) + "</span></div>" +
+      (f.description ? '<div class="clave"><span>Descripción</span><span>' + esc(f.description) + "</span></div>" : "") +
+      '<div class="clave"><span>Fecha</span><span>' + fechaLarga(f.date) + '</span></div><button class="btn peligro" id="invBorrar">Eliminar</button>', function (hoja) {
+        hoja.querySelector("#invBorrar").onclick = function () {
+          if (!confirm("¿Eliminar \"" + (f.description || f.category) + "\" de " + plata(f.amount) + " del " + fechaLarga(f.date) + "?")) return;
+          data.investments = data.investments.filter(function (x) { return x.id !== id; });
+          guardar(); cerrarHoja(); render(); aviso("Movimiento de inversión eliminado.");
+        };
+      });
+  }
+
+  // ---------- Movimientos agrupados por comercio y habituales (como Transactions.kt) ----------
+
+  /** Clave para juntar movimientos repetidos: el mismo comercio o concepto, sin importar mayúsculas, tildes ni números. */
+  function claveGrupo(t) { return claveComercio(t.name || "") || String(t.name || "").trim().toLowerCase(); }
+
+  /** Los movimientos más repetidos por nombre, para cargarlos con un toque (el más reciente de cada uno). */
+  function habituales(tipo) {
+    var g = {};
+    data.transactions.forEach(function (t) {
+      if (t.type !== tipo || !String(t.name || "").trim()) return;
+      var k = String(t.name).trim().toLowerCase();
+      (g[k] = g[k] || []).push(t);
+    });
+    return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) {
+      var ua = a.reduce(function (m, t) { return t.date > m ? t.date : m; }, ""), ub = b.reduce(function (m, t) { return t.date > m ? t.date : m; }, "");
+      return b.length - a.length || (ub > ua ? 1 : ub < ua ? -1 : 0);
+    }).map(function (l) { return l.reduce(function (m, t) { return t.date > m.date ? t : m; }, l[0]); }).slice(0, 6);
+  }
+
+  function listaAgrupada(txs) {
+    var orden = [], g = {};
+    txs.forEach(function (t) { var k = claveGrupo(t); if (!g[k]) { g[k] = []; orden.push(k); } g[k].push(t); });
+    if (!orden.length) return "";
+    return '<div class="lista">' + orden.slice(0, act.ver).map(function (k) {
+      var l = g[k], u = l[0];
+      if (l.length === 1) return filaMov(u, true);
+      var gasto = u.type === "EXPENSE", suma = l.reduce(function (s, t) { return s + montoPesos(t); }, 0);
+      return '<button class="mov" data-acc="grupo" data-k="' + esc(k) + '"><span style="position:relative;flex:none">' + iconoCat(u.category) +
+        '<span class="insignia">' + l.length + "</span></span>" +
+        '<span class="txt"><div class="nom">' + esc(u.name) + '</div><div class="sub">' + l.length + " movimientos · " + esc(u.category) + "</div></span>" +
+        '<span class="der"><div class="m ' + (gasto ? "" : "ingreso") + '">' + plata(gasto ? -suma : suma, "ARS", !gasto) + '</div><div class="muy-chico">último ' + fechaCorta(u.date) + "</div></span></button>";
+    }).join("") + "</div>" + (orden.length > act.ver ? '<button class="mas" data-acc="verMas">Ver más (' + (orden.length - act.ver) + ")</button>" : "");
+  }
+
+  /** Detalle de un grupo: total, promedio y todos los movimientos. Deslizar uno a la izquierda lo borra (con confirmación). */
+  function hojaGrupo(clave) {
+    var txs = movsActividad().filter(function (e) { return e.t && claveGrupo(e.t) === clave; }).map(function (e) { return e.t; });
+    if (!txs.length) { cerrarHoja(); return; }
+    var u = txs[0], gasto = u.type === "EXPENSE", total = txs.reduce(function (s, t) { return s + montoPesos(t); }, 0);
+    var h = '<div style="text-align:center"><div style="display:flex;justify-content:center">' + iconoCat(u.category, 56) + '</div><div style="font-weight:600;margin-top:10px">' + esc(u.name) + "</div>" +
+      '<div style="font-size:32px;font-weight:800;letter-spacing:-1px" class="' + (gasto ? "" : "ingreso") + '">' + plata(gasto ? -total : total, "ARS", !gasto) + '</div><div class="chico">' + (gasto ? "gastado" : "cobrado") + " en " + txs.length + " movimientos</div></div>" +
+      '<div style="margin-top:14px"><div class="clave"><span>Promedio por movimiento</span><span>' + plata(total / txs.length) + '</span></div><div class="clave"><span>Categoría</span><span>' + esc(u.category) + "</span></div>" +
+      '<div class="clave"><span>Primero</span><span>' + fechaLarga(txs[txs.length - 1].date) + '</span></div><div class="clave"><span>Último</span><span>' + fechaLarga(u.date) + "</span></div></div>" +
+      '<div class="muy-chico" style="margin:14px 0 6px">Tocá un movimiento para verlo o editarlo; deslizalo a la izquierda para borrarlo.</div>' +
+      txs.map(function (t) {
+        return '<div class="filaD" data-tx="' + esc(t.id) + '"><div class="frente" data-acc="detalle" data-id="' + esc(t.id) + '" style="cursor:pointer"><span class="txt" style="flex:1;min-width:0"><div class="negrita" style="font-size:14px">' + fechaLarga(t.date) + '</div><div class="muy-chico">' + esc(t.category) + "</div></span>" +
+          '<b class="' + (gasto ? "" : "ingreso") + '">' + plata(gasto ? -t.amount : t.amount, monedaTx(t), !gasto) + "</b></div></div>";
+      }).join("");
+    abrirHoja(h, function (hoja) {
+      Array.prototype.forEach.call(hoja.querySelectorAll(".filaD"), function (fila) {
+        var frente = fila.querySelector(".frente"), id = fila.getAttribute("data-tx");
+        arrastrable(frente, function (dx) {
+          dx = Math.min(0, dx);
+          frente.style.transform = "translateX(" + dx + "px)";
+          fila.classList.toggle("izq", dx < 0);
+        }, function (dx) {
+          frente.style.transform = ""; fila.classList.remove("izq");
+          if (dx < -fila.offsetWidth * 0.3) {
+            var t = data.transactions.filter(function (x) { return x.id === id; })[0];
+            // No se borra solo: se pide confirmación y la fila vuelve a su lugar.
+            if (t && confirm("¿Borrar \"" + t.name + "\" de " + plata(t.amount, monedaTx(t)) + " del " + fechaLarga(t.date) + "? El saldo de la cuenta se ajusta.")) {
+              borrarMov(id); render(); aviso("Movimiento borrado."); hojaGrupo(clave);
+            }
+          }
+        });
+      });
+    });
+  }
+
+  // ---------- Informe para compartir (como buildReport de ReportsScreen.kt) ----------
+
+  function textoInforme(mes) {
+    var real = act.real, ing = totalMes("INCOME", mes, real), gas = totalMes("EXPENSE", mes, real), cats = porCategoria("EXPENSE", mes, real);
+    var ten = tenencias(), l = [];
+    l.push("📊 Informe financiero — " + mesNombre(mes) + (real ? " (en pesos de hoy)" : ""));
+    l.push("Generado el " + fechaLarga(hoy()));
+    l.push("");
+    l.push("Patrimonio total: " + plata(ten.pesos + ten.dolares * data.usdRate));
+    l.push("Ingresos del mes: " + plata(ing));
+    l.push("Gastos del mes: " + plata(gas));
+    l.push("Saldo neto: " + plata(ing - gas, "ARS", true));
+    if (ing > 0) l.push("Tasa de ahorro: " + pct((ing - gas) / ing * 100));
+    if (cats.length) l.push("Mayor rubro: " + cats[0][0] + " (" + plata(cats[0][1]) + ")");
+    l.push("");
+    l.push("Gastos por categoría:");
+    cats.forEach(function (c) { l.push("  • " + c[0] + ": " + plata(c[1])); });
+    l.push("");
+    l.push("Cuentas:");
+    data.accounts.forEach(function (a) { l.push("  • " + a.name + ": " + textoSaldo(a) + (a.exclude ? " (no suma)" : "")); });
+    return l.join("\n");
+  }
+  function compartirInforme() {
+    var mes = act.mes, titulo = "Informe financiero " + mesNombre(mes), texto = textoInforme(mes);
+    if (navigator.share) { navigator.share({ title: titulo, text: texto }).catch(function () {}); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(texto).then(function () { aviso("Informe copiado: pegalo donde quieras."); }, function () { mostrarTexto(); });
+    } else mostrarTexto();
+    function mostrarTexto() {
+      abrirHoja("<h3>" + esc(titulo) + '</h3><textarea readonly style="width:100%;min-height:300px;border:0;border-radius:14px;padding:12px;background:var(--variant);font-size:14px">' + esc(texto) + "</textarea>");
+    }
+  }
+
+  // ---------- Lector de tickets (foto → compra con todos sus productos) ----------
+  // La foto la lee Tesseract.js (OCR en el teléfono, se baja solo la primera vez que se usa) y los productos
+  // los saca el mismo lector de tickets de Android (ReceiptParser, en lectores.js → leerTicket).
+  var tesseractP = null;
+  function cargarTesseract() {
+    if (!tesseractP) tesseractP = cargarScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js").then(function () {
+      if (!window.Tesseract) throw new Error("ocr");
+      return window.Tesseract;
+    }).catch(function (e) { tesseractP = null; throw e; });
+    return tesseractP;
+  }
+  /** Achica la foto (las del iPhone son enormes) y respeta la orientación: así el OCR es más rápido. */
+  function fotoAchicada(archivo) {
+    return new Promise(function (ok, mal) {
+      var url = URL.createObjectURL(archivo), img = new Image();
+      img.onload = function () {
+        var max = 2000, k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        ok(c);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); mal(new Error("No se pudo abrir la foto.")); };
+      img.src = url;
+    });
+  }
+  /** Devuelve {comercio, fecha, total, productos: [{name, amount, quantity}]} o falla con un mensaje para el usuario. */
+  function leerTicketDeFoto(archivo, alAvanzar) {
+    return Promise.all([cargarLectores(), cargarTesseract(), fotoAchicada(archivo)]).then(function (x) {
+      return x[1].recognize(x[2], "spa", { logger: function (m) { if (alAvanzar && m.status === "recognizing text") alAvanzar(Math.round(m.progress * 100)); } }).then(function (r) {
+        var palabras = (r.data.words || []).filter(function (w) { return w.text && w.text.trim(); }).map(function (w) {
+          return { t: w.text, x0: w.bbox.x0, x1: w.bbox.x1, top: w.bbox.y0, bottom: w.bbox.y1 };
+        });
+        if (!palabras.length) throw new Error("No se encontró texto en la foto. Probá con más luz y el ticket derecho.");
+        return JSON.parse(x[0].leerTicket(JSON.stringify(palabras)));
+      });
+    });
+  }
+
   // ---------- Hoja: nuevo / editar movimiento ----------
 
   function hojaMovimiento(opc) {
@@ -871,6 +1526,12 @@
       var acento = gasto ? "var(--expense)" : "var(--income)";
       var h = (ed ? "<h3>Editar " + (gasto ? "gasto" : "ingreso") + "</h3>" :
         '<div class="segmento" style="margin-bottom:6px"><button data-h="tipo" data-v="EXPENSE" class="' + (gasto ? "sel" : "") + '">Gasto</button><button data-h="tipo" data-v="INCOME" class="' + (gasto ? "" : "sel") + '">Ingreso</button></div>');
+      // Lectura de tickets: la foto se convierte en una compra con todos sus productos (como en Android).
+      if (gasto && !ed) {
+        h += '<div class="dos" style="gap:8px;margin-top:8px"><label class="btn suave btnFoto">' + ICON_T.camara + ' Foto del ticket<input type="file" accept="image/*" capture="environment" id="hFoto" class="oculto"></label>' +
+          '<label class="btn suave btnFoto">' + ICON_T.imagen + ' Elegir foto<input type="file" accept="image/*" id="hGaleria" class="oculto"></label></div>' +
+          '<div class="chico" id="hTicket" style="margin-top:6px">' + esc(st.ticketEstado || "") + "</div>";
+      }
       h += '<div class="segmento chicoSeg" style="margin-top:8px"><button data-h="moneda" data-v="ARS" class="' + (st.moneda === "ARS" ? "sel" : "") + '">$ Pesos</button><button data-h="moneda" data-v="USD" class="' + (st.moneda === "USD" ? "sel" : "") + '">US$ Dólares</button></div>';
       h += '<div class="montoGrande"><div class="chico">Monto en ' + (st.moneda === "USD" ? "dólares" : "pesos") + '</div><input id="hMonto" inputmode="decimal" placeholder="' + (st.moneda === "USD" ? "US$ 0" : "$ 0") + '" value="' + esc(st.monto) + '" autocomplete="off"><div class="chico" id="hCalc"></div></div>';
       if (usaCotiz()) {
@@ -938,6 +1599,33 @@
         montar(hoja);
       };
       hoja.querySelector("#hComentario").oninput = function (e) { st.comentario = e.target.value; };
+      Array.prototype.forEach.call(hoja.querySelectorAll("#hFoto, #hGaleria"), function (inp) {
+        inp.onchange = function () {
+          var archivo = inp.files && inp.files[0];
+          inp.value = "";
+          if (!archivo) return;
+          var estado = function (t) { st.ticketEstado = t; var el = hoja.querySelector("#hTicket"); if (el) el.textContent = t; };
+          estado("Leyendo el ticket… Buscando productos y precios. Puede tardar unos segundos.");
+          leerTicketDeFoto(archivo, function (p) { estado("Leyendo el ticket… " + p + "%"); }).then(function (r) {
+            if (hojaAbierta !== hoja) return;
+            st.ticketEstado = "";
+            var prods = (r.productos || []).map(function (i) { return { name: i.name, amount: r2(i.amount), quantity: i.quantity == null ? 1 : i.quantity }; });
+            var suma = prods.reduce(function (s, i) { return s + i.amount; }, 0);
+            var total = r.total > 0 ? r.total : suma;
+            if (!(total > 0) && !prods.length) { aviso("No se encontraron productos ni el total. Probá con otra foto."); montar(hoja); return; }
+            st.items = prods;
+            if (total > 0) st.monto = plano(r2(total));
+            if (r.comercio) { st.nombre = r.comercio; if (!st.catTocada) st.cat = sugerir(st.nombre, st.tipo); }
+            if (r.fecha && /^\d{4}-\d{2}-\d{2}$/.test(r.fecha) && r.fecha <= hoy()) { st.fecha = r.fecha; st.cotiz = null; }
+            montar(hoja);
+            aviso("Ticket leído: " + prods.length + " productos. Revisá y tocá Guardar gasto.");
+          }).catch(function (e) {
+            if (hojaAbierta !== hoja) return;
+            estado("");
+            aviso(e && /^No se/.test(e.message) ? e.message : "No se pudo leer el ticket (¿hay conexión?). Probá de nuevo o cargalo a mano.");
+          });
+        };
+      });
       hoja.querySelector("#hFecha").onchange = function (e) { if (e.target.value) { st.fecha = e.target.value; st.cotiz = null; montar(hoja); } };
       hoja.onclick = function (e) {
         var b = e.target.closest ? e.target.closest("[data-h]") : null;
@@ -1532,7 +2220,12 @@
   }
 
   function hojaImportar() {
-    var st = { paso: "banco", bancos: null, banco: null, error: "", resultados: null, res: null, items: [], cuenta: null, igualar: false, filtro: "todos", pares: [], par: 0 };
+    var st = {
+      paso: "banco", bancos: null, banco: null, error: "", resultados: null, res: null, items: [], cuenta: null, igualar: false, filtro: "todos", pares: [], par: 0,
+      // Modo deslizar: tarjetas por comercio (grupos), la que se está mirando (g), lo decidido para poder deshacer
+      // (hist), y la vista de los movimientos de una tarjeta uno por uno (verItems, itemHist).
+      grupos: [], g: 0, hist: [], verItems: false, itemHist: [], animando: false
+    };
     var hoja = abrirHoja('<div class="chico">Cargando…</div>');
     var viejo = document.getElementById("pdfExtracto");
     if (viejo) viejo.remove();
@@ -1565,6 +2258,16 @@
           return '<option value="' + esc(a.id) + '"' + (a.id === st.cuenta ? " selected" : "") + ">" + esc(a.name) + "</option>";
         }).join("") + '<option value="__nueva"' + (st.cuenta === "__nueva" ? " selected" : "") + ">+ Crear cuenta “" + esc(st.banco.nombre) + "”</option></select></label>";
         if (st.res.saldoFinal != null) h += '<label class="interruptor" style="padding:4px 4px 8px"><span class="chico" style="color:var(--fg)">Dejar el saldo de la cuenta igual al del extracto (' + plata(st.res.saldoFinal) + ")</span><input type=\"checkbox\" id=\"iIgualar\"" + (st.igualar ? " checked" : "") + "></label>";
+        var nDup = st.items.filter(function (it) { return it.dup; }).length;
+        var nInt = st.items.filter(function (it) { return it.m.interno && !it.dup; }).length;
+        var nRev = st.grupos.reduce(function (s, gr) { return s + gr.items.length; }, 0);
+        if (st.grupos.length) {
+          h += '<div class="detalle" style="margin-top:4px"><b>Para revisar</b><div class="chico" style="margin-top:4px">• ' + nMovs(nRev) + " en " + st.grupos.length + (st.grupos.length === 1 ? " tarjeta" : " tarjetas") + " (agrupados por comercio)" +
+            (nInt ? "<br>• " + (nInt === 1 ? "1 es un movimiento interno: se omite" : nInt + " son movimientos internos: se omiten") : "") +
+            (nDup ? "<br>• " + (nDup === 1 ? "1 ya estaba cargado: se omite" : nDup + " ya estaban cargados: se omiten") : "") + "</div></div>";
+          h += '<button class="btn" data-desl="1">' + ICON_D.cartas + " Clasificar deslizando (" + st.grupos.length + " tarjetas)</button>";
+          h += '<div class="chico" style="margin:16px 0 8px">O revisá la lista completa:</div>';
+        }
         h += '<div class="entre"><div class="chips">' + [["todos", "Todos"], ["gastos", "Gastos"], ["ingresos", "Ingresos"]].map(function (f) {
           return '<button class="chip' + (st.filtro === f[0] ? " sel" : "") + '" data-f="' + f[0] + '">' + f[1] + "</button>";
         }).join("") + '</div><button class="link" data-todos="1">' + (vis.length && vis.every(function (it) { return it.sel; }) ? "Ninguno" : "Todos") + "</button></div>";
@@ -1578,6 +2281,8 @@
         }).join("") + "</div>";
         h += '<div class="entre" style="margin-top:12px"><span>Gastos <b class="gasto">' + plata(-tg) + '</b></span><span>Ingresos <b class="ingreso">' + plata(ti, "ARS", true) + "</b></span></div>";
         h += '<button class="btn" data-sig="1"' + (sel.length ? "" : " disabled") + ">Siguiente · " + sel.length + " movimientos</button>";
+      } else if (st.paso === "deslizar") {
+        h = pintarDeslizar();
       } else if (st.paso === "comparar") {
         var p = st.pares[st.par];
         h = '<h3>¿Es el mismo movimiento?</h3><div class="chico">' + (st.par + 1) + " de " + st.pares.length + ". Ya cargaste a mano uno con el mismo monto. Si es el mismo, no se duplica: se unifican.</div>" +
@@ -1594,9 +2299,176 @@
           '<div class="clave"><span>Gastos</span><span class="gasto">' + plata(-g2) + '</span></div><div class="clave"><span>Ingresos</span><span class="ingreso">' + plata(i2, "ARS", true) + "</span></div>" +
           (uni.length ? '<div class="clave"><span>Unificados con los cargados a mano</span><span>' + uni.length + "</span></div>" : "") +
           (st.igualar ? '<div class="clave"><span>Saldo final de la cuenta</span><span>' + plata(st.res.saldoFinal) + "</span></div>" : "") +
-          '<button class="btn" data-ok="1">Importar ' + s2.length + ' movimientos</button><button class="btn suave" data-volver="1">Volver a revisar</button>';
+          '<button class="btn" data-ok="1">Importar ' + s2.length + ' movimientos</button>' +
+          (st.grupos.length ? '<button class="btn suave" data-desl="1">Volver a deslizar</button>' : "") +
+          '<button class="btn suave" data-volver="1">Volver a revisar</button>';
       }
       hoja.innerHTML = '<div class="asa"></div>' + h;
+      if (st.paso === "deslizar") montarDeslizar();
+    }
+
+    // ---------- Modo deslizar (como en Android): una tarjeta por comercio; a la derecha carga, a la izquierda descarta ----------
+
+    function monVista() { return extractoEnDolares() ? "USD" : "ARS"; }
+    function activos(gr) { var a = gr.items.filter(function (it) { return !it.excluido; }); return a.length ? a : gr.items; }
+
+    function pintarDeslizar() {
+      var gr = st.grupos[st.g], n = st.grupos.length;
+      var gasto = gr.tipo === "EXPENSE", clase = gasto ? "gasto" : "ingreso";
+      var h = '<div class="entre"><b>Tarjeta ' + (st.g + 1) + " de " + n + '</b><button class="link" data-dterm="1">Terminar</button></div>' +
+        '<div class="barra prog"><div style="width:' + Math.round(st.g / n * 100) + '%"></div></div>';
+      if (st.verItems) {
+        var act = gr.items.filter(function (it) { return !it.excluido; });
+        h += '<div class="nomD" style="font-size:17px;margin:4px 0 2px">' + esc(gr.items[0].m.concepto) + "</div>" +
+          '<div class="chico">' + gr.items.length + " movimientos · " + act.length + " quedan · total " + plata(act.reduce(function (s, it) { return s + it.monto; }, 0), monVista()) + "</div>" +
+          '<div class="muy-chico" style="margin:6px 0 4px">Deslizá a la izquierda para borrarlo · a la derecha para confirmarlo. Lo que no toques sigue a la tarjeta.</div>';
+        h += gr.items.map(function (it) {
+          var estado = it.excluido ? '<span class="pill gasto">Borrado</span>' : it.confirmado ? '<span class="pill ingreso">Confirmado</span>' : '<span class="muy-chico">Sin decidir: sigue a la tarjeta</span>';
+          return '<div class="filaD' + (it.excluido ? " fuera" : "") + '" data-fila="' + it.i + '"><div class="frente">' +
+            '<span class="txt" style="flex:1;min-width:0"><div class="negrita" style="font-size:14px">' + fechaLarga(it.m.fecha) + "</div>" + estado + "</span>" +
+            '<b class="' + clase + '">' + plata(gasto ? -it.monto : it.monto, monVista(), !gasto) + "</b>" +
+            '<button class="mini fondo-gasto" data-idec="0" data-it="' + it.i + '" aria-label="Borrar">' + ICON_D.cerrar + "</button>" +
+            '<button class="mini fondo-ingreso" data-idec="1" data-it="' + it.i + '" aria-label="Confirmar">' + ICON_D.ok + "</button></div></div>";
+        }).join("");
+        h += '<div class="accionesD"><span class="et"><button class="redondo" data-vert="0" aria-label="Volver a la tarjeta" style="color:var(--primary)">' + ICON_D.volver + "</button>Volver a la tarjeta</span>" +
+          '<span class="et"><button class="redondo chico" data-ideshacer="1" aria-label="Deshacer"' + (st.itemHist.length ? "" : " disabled") + ">" + ICON_D.deshacer + "</button>Deshacer</span></div>";
+        return h;
+      }
+      var act2 = activos(gr), cant = act2.length;
+      var montos = act2.map(function (it) { return it.monto; });
+      var total = montos.reduce(function (s, v) { return s + v; }, 0);
+      var fechas = act2.map(function (it) { return it.m.fecha; }).sort();
+      var det = fechas[0] === fechas[fechas.length - 1] ? fechaLarga(fechas[0]) : fechaCorta(fechas[0]) + " al " + fechaCorta(fechas[fechas.length - 1]);
+      if (cant > 1) det += " · " + (montos.every(function (v) { return Math.abs(v - montos[0]) < 0.005; }) ? cant + " × " + plata(montos[0], monVista()) : "total de " + cant);
+      var revisados = gr.items.filter(function (it) { return it.excluido || it.confirmado; }).length;
+      h += '<div class="tarjetaD" id="tarjetaD">' +
+        '<div class="fila"><span class="pill ' + clase + '">' + (gasto ? "Gasto" : "Ingreso") + "</span>" + (cant > 1 ? '<span class="pill">× ' + cant + " movimientos</span>" : "") +
+        '<span style="flex:1"></span><span class="pill ingreso sello" data-sello="1">CARGAR</span><span class="pill gasto sello" data-sello="0">DESCARTAR</span></div>' +
+        '<div class="nomD">' + esc(gr.items[0].m.concepto) + "</div>" +
+        '<div class="montoD ' + clase + '">' + plata(gasto ? -total : total, monVista(), !gasto) + '</div><div class="chico">' + det + "</div>" +
+        (gr.items.length > 1 ? '<button class="verMovs ' + (gasto ? "fondo-gasto" : "fondo-ingreso") + '" data-vert="1">' + ICON_D.lista + '<span style="flex:1;text-align:left">Ver los ' + gr.items.length + " movimientos</span>" +
+          (revisados ? '<span class="muy-chico">' + revisados + " revisados</span>" : "") + "<span>›</span></button>" : "") +
+        '<div class="muy-chico negrita" style="margin:16px 0 8px">Categoría</div><div class="chips">' +
+        categorias(gr.tipo).map(function (c) { return '<button class="chip' + (c === gr.cat ? " sel" : "") + '" data-gcat="' + esc(c) + '"><span class="punto" style="background:' + colorCat(c) + '"></span>' + esc(c) + "</button>"; }).join("") +
+        '<button class="chip" data-gnueva="1">+ Crear</button></div>' +
+        '<div class="muy-chico" style="text-align:center;margin-top:16px">Deslizá a la derecha para cargar · a la izquierda para descartar</div></div>';
+      h += '<div class="accionesD"><span class="et"><button class="redondo gasto" data-dec="0" aria-label="Descartar">' + ICON_D.cerrar + "</button>Descartar</span>" +
+        '<span class="et"><button class="redondo chico" data-deshacer="1" aria-label="Deshacer"' + (st.hist.length ? "" : " disabled") + ">" + ICON_D.deshacer + "</button>Deshacer</span>" +
+        '<span class="et"><button class="redondo ingreso" data-dec="1" aria-label="Cargar">' + ICON_D.ok + "</button>Cargar</span></div>";
+      return h;
+    }
+
+    /** Mueve con el dedo (o el mouse) la tarjeta o las filas de sus movimientos. */
+    function montarDeslizar() {
+      var tarjeta = hoja.querySelector("#tarjetaD");
+      if (tarjeta) {
+        var umbral = function () { return tarjeta.offsetWidth * 0.28; };
+        arrastrable(tarjeta, function (dx) {
+          var p = Math.max(-1, Math.min(1, dx / umbral()));
+          tarjeta.style.transform = "translateX(" + dx + "px) rotate(" + dx / 22 + "deg)";
+          tarjeta.style.borderColor = p > 0.15 ? "var(--income)" : p < -0.15 ? "var(--expense)" : "";
+          hoja.querySelector('[data-sello="1"]').style.opacity = p > 0.15 ? p : 0;
+          hoja.querySelector('[data-sello="0"]').style.opacity = p < -0.15 ? -p : 0;
+        }, function (dx) {
+          if (Math.abs(dx) > umbral()) salir(dx > 0);
+          else { tarjeta.style.transform = ""; tarjeta.style.borderColor = ""; Array.prototype.forEach.call(hoja.querySelectorAll(".sello"), function (s) { s.style.opacity = 0; }); }
+        });
+      }
+      Array.prototype.forEach.call(hoja.querySelectorAll(".filaD"), function (fila) {
+        var frente = fila.querySelector(".frente");
+        var it = st.items[+fila.getAttribute("data-fila")];
+        arrastrable(frente, function (dx) {
+          frente.style.transform = "translateX(" + dx + "px)";
+          fila.classList.toggle("der", dx > 0); fila.classList.toggle("izq", dx < 0);
+        }, function (dx) {
+          if (Math.abs(dx) > fila.offsetWidth * 0.3) decidirItem(it, dx < 0);
+          else { frente.style.transform = ""; fila.classList.remove("der", "izq"); }
+        });
+      });
+    }
+
+    /** La tarjeta sale volando hacia un costado y después se decide (como en Android). */
+    function salir(acepta) {
+      if (st.animando) return;
+      var tarjeta = hoja.querySelector("#tarjetaD");
+      if (!tarjeta) { decidirGrupo(acepta); return; }
+      st.animando = true;
+      var lejos = (acepta ? 1 : -1) * tarjeta.offsetWidth * 1.6;
+      tarjeta.style.transition = "transform .22s ease-in";
+      tarjeta.style.transform = "translateX(" + lejos + "px) rotate(" + lejos / 22 + "deg)";
+      setTimeout(function () { st.animando = false; decidirGrupo(acepta); }, 220);
+    }
+
+    function decidirGrupo(acepta) {
+      var gr = st.grupos[st.g];
+      st.hist.push({ g: st.g, antes: gr.items.map(function (it) { return { sel: it.sel, cat: it.cat, catMano: it.catMano, mismo: it.mismo }; }) });
+      gr.items.forEach(function (it) {
+        // Lo borrado o confirmado adentro de la tarjeta manda sobre la decisión de la tarjeta.
+        it.sel = it.excluido ? false : it.confirmado ? true : acepta;
+        if (it.sel) it.mismo = null;
+        it.cat = gr.cat;
+      });
+      st.g++; st.verItems = false; st.itemHist = [];
+      if (st.g >= st.grupos.length) terminarDeslizar(); else pintar();
+    }
+
+    function deshacerGrupo() {
+      var ult = st.hist.pop();
+      if (!ult) return;
+      var gr = st.grupos[ult.g];
+      gr.items.forEach(function (it, k) { var a = ult.antes[k]; it.sel = a.sel; it.cat = a.cat; it.catMano = a.catMano; it.mismo = a.mismo; });
+      st.g = ult.g; st.verItems = false; st.itemHist = [];
+      pintar();
+    }
+
+    function decidirItem(it, borrar) {
+      st.itemHist.push({ it: it, excluido: it.excluido, confirmado: it.confirmado, sel: it.sel, mismo: it.mismo });
+      it.excluido = borrar; it.confirmado = !borrar;
+      // Se aplica enseguida: vale aunque después se toque "Terminar" sin decidir la tarjeta.
+      it.sel = !borrar;
+      if (it.sel) it.mismo = null;
+      pintar();
+    }
+
+    function deshacerItem() {
+      var u = st.itemHist.pop();
+      if (!u) return;
+      u.it.excluido = u.excluido; u.it.confirmado = u.confirmado; u.it.sel = u.sel; u.it.mismo = u.mismo;
+      pintar();
+    }
+
+    /** La categoría elegida en la tarjeta se aplica enseguida, aunque no se termine de deslizar. */
+    function elegirCatGrupo(c) {
+      var gr = st.grupos[st.g];
+      gr.cat = c;
+      gr.items.forEach(function (it) { it.cat = c; it.catMano = true; });
+      pintar();
+    }
+
+    function empezarDeslizar() {
+      if (!cuentaCompatible()) return;
+      st.g = 0; st.hist = []; st.verItems = false; st.itemHist = [];
+      st.paso = "deslizar"; pintar();
+      hoja.scrollTop = 0;
+    }
+
+    /** Después de deslizar (o de "Terminar") sigue igual que la lista: comparar con lo cargado a mano y el resumen. */
+    function terminarDeslizar() { seguir(); hoja.scrollTop = 0; }
+
+    /** La cuenta elegida tiene que aceptar la moneda del extracto. */
+    function cuentaCompatible() {
+      var dest = st.cuenta === "__nueva" ? null : cuenta(st.cuenta);
+      if (dest && !esMixta(dest) && (dest.currency === "USD") !== extractoEnDolares()) {
+        aviso("Esa cuenta es en " + (dest.currency === "USD" ? "dólares" : "pesos") + " y el extracto es en " + (extractoEnDolares() ? "dólares" : "pesos") + ". Elegí otra o creá una nueva.");
+        return false;
+      }
+      return true;
+    }
+
+    function seguir() {
+      if (!cuentaCompatible()) { st.paso = "revisar"; pintar(); return; }
+      st.pares = buscarPares(); st.par = 0;
+      st.paso = st.pares.length ? "comparar" : "final"; pintar();
     }
     function cajaMov(titulo, nombre, fecha, monto, cat, tipo) {
       return '<div class="detalle"><div class="muy-chico">' + titulo + '</div><div class="entre" style="margin-top:4px"><b>' + esc(nombre) + '</b><b class="' + (tipo === "EXPENSE" ? "gasto" : "ingreso") + '">' +
@@ -1612,8 +2484,17 @@
         var dup = existentes.some(function (t) {
           return (ext && t.externalId === ext) || (t.date === m.fecha && t.type === tipo && Math.abs(t.amount - monto) < 0.01 && String(t.name).toLowerCase() === String(m.concepto).toLowerCase());
         });
-        return { i: i, m: m, tipo: tipo, monto: monto, cat: sugerir(m.concepto, tipo), catMano: false, sel: !dup && !m.interno, dup: dup, mismo: null, clave: claveComercio(m.concepto) };
+        return { i: i, m: m, tipo: tipo, monto: monto, cat: sugerir(m.concepto, tipo), catMano: false, sel: !dup && !m.interno, dup: dup, mismo: null, clave: claveComercio(m.concepto), excluido: false, confirmado: false };
       });
+      // Tarjetas del modo deslizar: los que hay que revisar, agrupados por comercio y tipo; las más grandes primero.
+      var porClave = {}, orden = [];
+      st.items.forEach(function (it) {
+        if (it.dup || it.m.interno) return;
+        var k = it.tipo + "|" + it.clave;
+        if (!porClave[k]) { porClave[k] = { tipo: it.tipo, cat: it.cat, items: [], pos: orden.length }; orden.push(porClave[k]); }
+        porClave[k].items.push(it);
+      });
+      st.grupos = orden.sort(function (a, b) { return b.items.length - a.items.length || a.pos - b.pos; });
       var clave = normalizar(st.banco.clave || "");
       var c = data.accounts.filter(function (a) { return clave && normalizar(a.name).indexOf(clave) >= 0; })[0];
       st.cuenta = c ? c.id : (cuentaPred() || {}).id;
@@ -1691,6 +2572,21 @@
     };
 
     hoja.onclick = function (e) {
+      var d = e.target.closest ? e.target.closest("[data-desl],[data-dec],[data-deshacer],[data-dterm],[data-vert],[data-gcat],[data-gnueva],[data-idec],[data-ideshacer]") : null;
+      if (d) {
+        if (d.hasAttribute("data-desl")) empezarDeslizar();
+        else if (d.hasAttribute("data-dec")) salir(d.getAttribute("data-dec") === "1");
+        else if (d.hasAttribute("data-deshacer")) deshacerGrupo();
+        else if (d.hasAttribute("data-dterm")) terminarDeslizar();
+        else if (d.hasAttribute("data-vert")) { st.verItems = d.getAttribute("data-vert") === "1"; pintar(); hoja.scrollTop = 0; }
+        else if (d.hasAttribute("data-gcat")) elegirCatGrupo(d.getAttribute("data-gcat"));
+        else if (d.hasAttribute("data-gnueva")) {
+          var nueva = prompt("Nombre de la nueva categoría");
+          if (nueva && nueva.trim()) { var c = agregarCategoria(st.grupos[st.g].tipo, nueva); if (c) elegirCatGrupo(c); }
+        } else if (d.hasAttribute("data-idec")) decidirItem(st.items[+d.getAttribute("data-it")], d.getAttribute("data-idec") === "0");
+        else if (d.hasAttribute("data-ideshacer")) deshacerItem();
+        return;
+      }
       var b = e.target.closest ? e.target.closest("[data-b],[data-r],[data-f],[data-todos],[data-sig],[data-mismo],[data-ok],[data-volver]") : null;
       if (!b) return;
       if (b.hasAttribute("data-b")) {
@@ -1705,13 +2601,7 @@
         vis.forEach(function (it) { it.sel = !todos; if (it.sel) it.mismo = null; });
         pintar();
       } else if (b.hasAttribute("data-sig")) {
-        var dest = st.cuenta === "__nueva" ? null : cuenta(st.cuenta);
-        if (dest && !esMixta(dest) && (dest.currency === "USD") !== extractoEnDolares()) {
-          aviso("Esa cuenta es en " + (dest.currency === "USD" ? "dólares" : "pesos") + " y el extracto es en " + (extractoEnDolares() ? "dólares" : "pesos") + ". Elegí otra o creá una nueva.");
-          return;
-        }
-        st.pares = buscarPares(); st.par = 0;
-        st.paso = st.pares.length ? "comparar" : "final"; pintar();
+        if (cuentaCompatible()) seguir();
       } else if (b.hasAttribute("data-mismo")) {
         var p = st.pares[st.par];
         if (b.getAttribute("data-mismo") === "1") { p.item.sel = false; p.item.mismo = p.manual; }
@@ -1755,6 +2645,11 @@
       ["Dólares", "El botón <b>Divisas</b> sirve si compraste o vendiste dólares. La cotización se busca sola."],
       ["Pasar plata entre cuentas", "Si sacaste plata del banco o la pasaste a otra cuenta, tocá <b>Transferir</b>. No cuenta como gasto."],
       ["Cargar el resumen del banco", "Tocá <b>Cargar el resumen del banco (PDF)</b>, elegí tu banco y el PDF: la app lee los movimientos y te deja revisarlos antes de guardarlos."],
+      ["Clasificar el resumen deslizando", "Después de leer el PDF tocá <b>Clasificar deslizando</b>: cada tarjeta junta los movimientos de un mismo comercio. Deslizá a la derecha para cargarla y a la izquierda para descartarla."],
+      ["Cargar un ticket con una foto", "Al anotar un gasto tocá <b>Foto del ticket</b> (o <b>Elegir foto</b>): la app lee el comercio, la fecha, el total y cada producto. Revisalo y tocá <b>Guardar gasto</b>."],
+      ["Repetir un gasto de siempre", "En <b>Actividad</b>, en <b>Habituales</b>, tocá uno y se abre listo para guardar."],
+      ["Inversiones", "Abajo tocá <b>Inversiones</b>. Anotá cada aporte y cada retiro, y cuánto vale hoy tu cartera: la app calcula si le ganaste a la inflación."],
+      ["Inflación", "En <b>Actividad → Informes</b> o en <b>Ajustes</b> tocá <b>Inflación</b>: ves el IPC, un simulador para actualizar montos y el plazo fijo contra la inflación."],
       ["Ocultar los montos", "Tocá el ojo 👁 en la tarjeta de arriba y los números se tapan."]
     ];
     abrirHoja("<h3>¿Cómo se usa?</h3>" + temas.map(function (t) {
@@ -1789,6 +2684,33 @@
     else if (acc === "actCuenta") { act.cuenta = b.getAttribute("data-v"); act.ver = 10; render(); }
     else if (acc === "actMes") { act.mes = mesMover(act.mes, +b.getAttribute("data-n")); act.ver = 10; render(); }
     else if (acc === "verMas") { act.ver += 50; document.getElementById("listaAct").innerHTML = listaActividad(); }
+    else if (acc === "actReal") { act.real = b.getAttribute("data-v") === "1"; render(); }
+    else if (acc === "actMesIr") { act.mes = b.getAttribute("data-m"); act.ver = 10; render(); }
+    else if (acc === "baseIng") { act.baseIng = b.getAttribute("data-m"); render(); }
+    else if (acc === "actAgrupar") { act.agrupar = b.getAttribute("data-v") === "1"; act.ver = 10; render(); }
+    else if (acc === "grupo") hojaGrupo(b.getAttribute("data-k"));
+    else if (acc === "habitual") {
+      var th = data.transactions.filter(function (x) { return x.id === b.getAttribute("data-id"); })[0];
+      if (th) hojaMovimiento({ tipo: th.type, monto: plano(th.amount), nombre: th.name, cat: th.category, cuenta: th.accountId, moneda: monedaTx(th) });
+    }
+    else if (acc === "compartir") compartirInforme();
+    else if (acc === "inflacion") { if (tab !== "inflacion") tabVolver = tab; tab = "inflacion"; window.scrollTo(0, 0); render(); }
+    else if (acc === "volverTab") { tab = tabVolver; window.scrollTo(0, 0); render(); }
+    else if (acc === "infModo") { inf.modo = b.getAttribute("data-v"); render(); }
+    else if (acc === "infGran") { inf.gran = b.getAttribute("data-v"); render(); }
+    else if (acc === "pfDias") { inf.pfDias = +b.getAttribute("data-v"); render(); }
+    else if (acc === "infGuardarDato") {
+      var tasa = leerMonto(inf.dato);
+      if (tasa == null || !(tasa > -50 && tasa < 100)) { aviso("Ingresá la inflación del mes en %, por ejemplo 2,1."); return; }
+      data.ipcOverrides = data.ipcOverrides || {};
+      data.ipcOverrides[b.getAttribute("data-m")] = tasa / 100;
+      inf.dato = ""; guardar(); render(); aviso("Inflación de " + mesLargo(b.getAttribute("data-m")) + " guardada.");
+    } else if (acc === "infBorrarDato") {
+      delete data.ipcOverrides[b.getAttribute("data-m")]; guardar(); render();
+    }
+    else if (acc === "invNuevo") hojaInversion();
+    else if (acc === "invValor") hojaValorCartera();
+    else if (acc === "invDetalle") hojaDetalleInversion(b.getAttribute("data-id"));
     else if (acc === "tema") { data.themeMode = b.getAttribute("data-modo"); guardar(); render(); }
     else if (acc === "guardarUsd") {
       var v = leerMonto(document.getElementById("usd").value);
