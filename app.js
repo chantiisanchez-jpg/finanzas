@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "03/12 21:23";
+  var VERSION = "03/12 21:40";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -464,8 +464,65 @@
     capa.querySelector(".fondo").onclick = function () { cerrarHoja(); };
     hojaAbierta = hoja;
     requestAnimationFrame(function () { requestAnimationFrame(function () { capa.classList.add("abierta"); }); });
+    bajarParaCerrar(hoja, capa.querySelector(".fondo"));
     if (alMontar) alMontar(hoja);
     return hoja;
+  }
+
+  /**
+   * La hoja se cierra arrastrándola hacia abajo desde cualquier lugar que no sea un botón, un campo o un link
+   * (no solo desde la rayita de arriba). Solo cuando está desplazada hasta arriba: si no, el dedo hace scroll normal.
+   * Se cierra si bajó más de 110 px, o si fue un tirón rápido; si no, vuelve a su lugar.
+   */
+  function bajarParaCerrar(hoja, fondo) {
+    var y0 = null, x0 = 0, t0 = 0, dy = 0, modo = null;
+    var NO = "button, a, input, select, textarea, label, [contenteditable]";
+    function ini(x, y, objetivo) {
+      y0 = null;
+      if (objetivo && objetivo.closest && objetivo.closest(NO)) return;
+      y0 = y; x0 = x; t0 = Date.now(); dy = 0; modo = null;
+    }
+    function mover(x, y, ev) {
+      if (y0 == null) return;
+      var my = y - y0, mx = x - x0;
+      if (!modo) {
+        if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+        // Solo hacia abajo, más vertical que de costado, y con la hoja arriba de todo.
+        modo = my > 0 && Math.abs(my) > Math.abs(mx) && hoja.scrollTop <= 0 ? "cerrar" : "nada";
+        if (modo === "cerrar") hoja.style.transition = "none";
+      }
+      if (modo !== "cerrar") return;
+      if (ev.cancelable) ev.preventDefault();
+      dy = Math.max(0, my);
+      hoja.style.transform = "translateY(" + dy + "px)";
+      if (fondo) fondo.style.opacity = String(Math.max(0, 1 - dy / (hoja.offsetHeight || 400)));
+    }
+    function fin() {
+      if (y0 == null) return;
+      var era = modo, rapido = dy > 40 && Date.now() - t0 < 250;
+      y0 = null; modo = null;
+      if (era !== "cerrar") return;
+      hoja.style.transition = ""; hoja.style.transform = "";
+      if (fondo) fondo.style.opacity = "";
+      if (dy > 110 || rapido) {
+        // Que no cuente como toque lo que quedó debajo del dedo.
+        hoja.addEventListener("click", function frenar(e) { e.stopPropagation(); e.preventDefault(); hoja.removeEventListener("click", frenar, true); }, true);
+        setTimeout(function () { cerrarHoja(); }, 0);
+      }
+    }
+    hoja.addEventListener("touchstart", function (e) { if (e.touches.length === 1) ini(e.touches[0].clientX, e.touches[0].clientY, e.target); else y0 = null; }, noPasivo);
+    hoja.addEventListener("touchmove", function (e) { if (e.touches.length === 1) mover(e.touches[0].clientX, e.touches[0].clientY, e); }, noPasivo);
+    hoja.addEventListener("touchend", fin);
+    hoja.addEventListener("touchcancel", function () { dy = 0; fin(); });
+    hoja.addEventListener("mousedown", function (e) {
+      if (e.button !== 0) return;
+      ini(e.clientX, e.clientY, e.target);
+      if (y0 == null) return;
+      function mm(ev) { mover(ev.clientX, ev.clientY, ev); }
+      function mu() { document.removeEventListener("mousemove", mm); document.removeEventListener("mouseup", mu); fin(); }
+      document.addEventListener("mousemove", mm);
+      document.addEventListener("mouseup", mu);
+    });
   }
   function cerrarHoja(inmediato) {
     var capa = document.getElementById("capa");
@@ -492,6 +549,22 @@
     return id === act.cuenta;
   }
   function enFiltro(t) { return cuentaEnFiltro(t.accountId); }
+  /**
+   * Cuenta actual: la que se elige con el botón de arriba a la derecha del inicio (o en los chips de Actividad).
+   * Es la misma que act.cuenta; se guarda en data.cuentaActual para que siga elegida al volver a abrir la app.
+   * Devuelve la cuenta, o null si está en "Todas" (o "Total sin excluidas").
+   */
+  function cuentaActual() { return act.cuenta === "TODO" || act.cuenta === "SIN_EXCL" ? null : cuenta(act.cuenta); }
+  function elegirCuenta(v) {
+    act.cuenta = v; act.ver = 10;
+    data.cuentaActual = v; guardar();
+  }
+  /** Cuenta para cargar algo nuevo: la actual; si está en "Todas", la predeterminada. */
+  function cuentaParaCargar() { return cuentaActual() || cuentaPred(); }
+  function nombreCuentaActual() {
+    var a = cuentaActual();
+    return a ? a.name : act.cuenta === "SIN_EXCL" ? "Sin excluidas" : "Todas";
+  }
   var vista = document.getElementById("vista");
 
   function render() {
@@ -530,7 +603,7 @@
   function totalMesEn(tipo, mes, moneda) {
     var s = 0;
     data.transactions.forEach(function (t) {
-      if (t.type !== tipo || mesDe(t.date) !== mes) return;
+      if (t.type !== tipo || mesDe(t.date) !== mes || !enFiltro(t)) return;
       var mt = monedaTx(t);
       if (mt === moneda) s += t.amount;
       else s += moneda === "USD" ? t.amount / data.usdRate : t.amount * cotizTx(t);
@@ -548,18 +621,24 @@
     var fecha = DIAS[d.getDay()].charAt(0).toUpperCase() + DIAS[d.getDay()].slice(1) + " " + d.getDate() + " de " + MESES[d.getMonth()];
     // Lo que hay de verdad en cada moneda: las cuentas en dólares son dólares reales y no cambian con el dólar
     // del día; solo se convierte la otra moneda para sumarla.
+    // Con una cuenta elegida (botón de arriba a la derecha), el panel, "Este mes" y los últimos movimientos son de esa cuenta.
+    if (act.cuenta !== "TODO" && act.cuenta !== "SIN_EXCL" && !cuenta(act.cuenta)) act.cuenta = "TODO";
+    var actual = cuentaActual();
     var pesos = 0, dolares = 0;
-    var ten = tenencias(); pesos = ten.pesos; dolares = ten.dolares;
+    if (actual) {
+      if (esMixta(actual)) { pesos = actual.balance; dolares = actual.balanceUsd || 0; } else if (actual.currency === "USD") dolares = actual.balance; else pesos = actual.balance;
+    } else { var ten = tenencias(); pesos = ten.pesos; dolares = ten.dolares; }
     var mon = monedaPanel();
     var total = mon === "USD" ? dolares + pesos / data.usdRate : pesos + dolares * data.usdRate;
     var mes = mesActual();
     var ing = totalMesEn("INCOME", mes, mon), gas = totalMesEn("EXPENSE", mes, mon);
     var pct = ing > 0 ? Math.min(100, gas / ing * 100) : (gas > 0 ? 100 : 0);
-    var hayMes = data.transactions.some(function (t) { return mesDe(t.date) === mes; });
-    var h = '<div class="entre" style="align-items:flex-start"><div><div class="fecha">' + fecha + "</div><h1>" + saludo() + "</h1></div>" +
-      '<div class="fila" style="gap:8px;margin-top:8px"><button class="btnAyuda" data-acc="ayuda" aria-label="Ayuda">?</button>' +
-      '<button class="btnCuentas" data-acc="cuentas" style="margin-top:0">' + ICON.billetera + "<span>Cuentas</span></button></div></div>";
-    h += '<div class="hero"><div class="entre"><span style="opacity:.85">Patrimonio total</span><span class="fila" style="gap:8px">' +
+    var hayMes = data.transactions.some(function (t) { return mesDe(t.date) === mes && enFiltro(t); });
+    var h = '<div class="entre" style="align-items:flex-start"><div style="min-width:0"><div class="fecha">' + fecha + "</div><h1>" + saludo() + "</h1></div>" +
+      '<div class="fila" style="gap:8px;margin-top:8px;min-width:0"><button class="btnAyuda" data-acc="ayuda" aria-label="Ayuda">?</button>' +
+      '<button class="btnCuentas" data-acc="cuentas" style="margin-top:0" aria-label="Cuenta: ' + esc(nombreCuentaActual()) + '. Tocá para cambiarla">' + ICON.billetera +
+      '<span class="nomCuenta">' + esc(nombreCuentaActual()) + '</span><span class="flechita">▾</span></button></div></div>';
+    h += '<div class="hero"><div class="entre"><span style="opacity:.85;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (actual ? "Saldo de " + esc(actual.name) : "Patrimonio total") + '</span><span class="fila" style="gap:8px">' +
       '<span class="moneda"><button data-acc="moneda" data-m="ARS" class="' + (mon === "ARS" ? "sel" : "") + '">$</button><button data-acc="moneda" data-m="USD" class="' + (mon === "USD" ? "sel" : "") + '">US$</button></span>' +
       '<button class="ojo" data-acc="privacidad">' + (data.privacy ? ICON.ojoNo : ICON.ojo) + "</button></span></div>" +
       // Total en la moneda elegida con $ / US$ (lo de la otra moneda se convierte al dólar elegido).
@@ -578,7 +657,7 @@
       (hayMes ? '<div class="barra"><div style="width:' + pct.toFixed(1) + '%"></div></div><div class="entre chico"><span>' +
         (ing > 0 ? "Gastaste el " + numero(gas / ing * 100, 0, false) + "% de tus ingresos" : "Sin ingresos este mes") + '</span><b class="' + (ing - gas >= 0 ? "ingreso" : "gasto") + '">' + plata(ing - gas, mon, true) + "</b></div>"
         : '<div class="chico" style="margin-top:12px">Todavía no hay movimientos este mes.</div>') + "</div>";
-    var ult = mezclar(data.transactions.slice(0, 6), (data.exchanges || []).slice(0, 6)).slice(0, 6);
+    var ult = mezclar(data.transactions.filter(enFiltro).slice(0, 6), (data.exchanges || []).filter(function (x) { return cuentaEnFiltro(x.fromId) || cuentaEnFiltro(x.toId); }).slice(0, 6)).slice(0, 6);
     h += '<div class="entre"><h2>Últimos movimientos</h2>' + (ult.length ? '<button class="link" data-acc="tab" data-tab="actividad">Ver todos</button>' : "") + "</div>";
     h += '<div class="lista">' + (ult.length ? ult.map(function (e) { return fila(e, true); }).join("") : '<div class="vacio">Todavía no cargaste movimientos.<br>Tocá <b>Gasto</b>, <b>Ingreso</b> o <b>Importar</b> para empezar.</div>') + "</div>";
     return h;
@@ -1513,11 +1592,11 @@
       nombre: ed ? ed.name : (opc.nombre || ""),
       cat: ed ? ed.category : (opc.cat || null),
       catTocada: !!(ed || opc.cat),
-      cuenta: ed ? ed.accountId : (opc.cuenta || (cuentaPred() || {}).id),
+      cuenta: ed ? ed.accountId : (opc.cuenta || (cuentaParaCargar() || {}).id),
       fecha: ed ? ed.date : hoy(),
       comentario: ed ? (ed.comment || "") : "",
       // Moneda del movimiento y cotización del dólar de ese día (automática o a mano).
-      moneda: ed ? monedaTx(ed) : (opc.moneda || monedasDe(cuenta(opc.cuenta || (cuentaPred() || {}).id))[0]),
+      moneda: ed ? monedaTx(ed) : (opc.moneda || monedasDe(cuenta(opc.cuenta || (cuentaParaCargar() || {}).id))[0]),
       casa: ed && ed.rateSource ? (ed.rateSource === "manual" ? "" : ed.rateSource) : (data.usdAuto || "oficial"),
       cotiz: ed && ed.rate ? ed.rate : null,
       cotizFecha: null,
@@ -1761,7 +1840,7 @@
   function hojaTransferir() {
     var hayDos = data.accounts.length > 1 || data.accounts.some(esMixta);
     if (!hayDos) { aviso("Necesitás al menos dos cuentas (o una mixta) para transferir."); return; }
-    var de = cuentaPred() || data.accounts[0];
+    var de = cuentaParaCargar() || data.accounts[0];
     var otra = data.accounts.filter(function (x) { return x.id !== de.id; })[0] || de;
     var st = { de: de.id, monDe: monedasDe(de)[0], a: otra.id, monA: null, casa: data.usdAuto || "oficial", cotiz: null, cotizManual: "", estado: "" };
     function hoja() { return hojaAbierta; }
@@ -2055,7 +2134,7 @@
       return;
     }
     var n = data.transactions.filter(function (t) { return t.accountId === a.id; }).length;
-    var h2 = '<h3>' + esc(a.name) + '</h3><div style="font-size:' + (esMixta(a) ? 24 : 30) + 'px;font-weight:800">' + textoSaldo(a) + '</div><div class="chico">' + n + " movimientos · " + tipoCuenta(a) + "</div>" +
+    var h2 = '<h3>' + esc(a.name) + '</h3><div style="font-size:' + (esMixta(a) ? 24 : 30) + 'px;font-weight:800">' + textoSaldo(a) + '</div><div class="chico">' + nMovs(n) + " · " + tipoCuenta(a) + "</div>" +
       '<label class="campo" style="margin-top:14px"><span>Nombre</span><input id="cNombre" value="' + esc(a.name) + '"></label>' +
       '<div class="chico" style="margin:12px 4px 6px;font-weight:600;color:var(--fg)">Tipo de cuenta</div><div class="segmento" id="cTipo">' +
       [["ARS", "Pesos"], ["USD", "Dólares"], ["MIXTA", "Mixta"]].map(function (o) { return '<button data-tc="' + o[0] + '" class="' + (a.currency === o[0] ? "sel" : "") + '">' + o[1] + "</button>"; }).join("") + "</div>" +
@@ -2131,24 +2210,41 @@
 
   // ---------- Hoja: cuentas (botón arriba a la derecha) ----------
 
+  /**
+   * Hoja del botón de arriba a la derecha: tocar una cuenta la elige (sin editarla); el lápiz de cada una abre su edición.
+   */
   function hojaCuentas() {
     var ten = tenencias();
-    var h = '<h3>Cuentas</h3><div class="chico">Pesos ' + plata(ten.pesos) + " · Dólares " + plata(ten.dolares, "USD") + "</div>" +
-      '<div class="lista" style="margin-top:12px;box-shadow:none;background:var(--variant)">' + data.accounts.map(function (a) {
-        return '<button class="mov" data-k="' + esc(a.id) + '"><span class="icono" style="background:var(--pcont);color:var(--primary)">' + ICON.billetera + "</span>" +
-          '<span class="txt"><div class="nom">' + esc(a.name) + '</div><div class="sub">' + tipoCuenta(a) +
-          (a["default"] ? " · Predeterminada" : "") + (a.exclude ? " · Fuera del total" : "") + '</div></span><span class="der"><div class="m">' +
-          (esMixta(a) ? plata(a.balance) + '</div><div class="m">' + plata(a.balanceUsd || 0, "USD") : plata(a.balance, a.currency)) + "</div></span></button>";
+    var hayExcluidas = data.accounts.some(function (a) { return a.exclude; });
+    function fila(v, icono, nombre, sub, saldo, editable) {
+      var sel = act.cuenta === v;
+      return '<div class="filaCuenta' + (sel ? " sel" : "") + '"><button class="mov" data-k="elegir" data-v="' + esc(v) + '"' + (sel ? ' aria-current="true"' : "") + ">" +
+        '<span class="icono" style="background:var(--pcont);color:var(--primary)">' + icono + "</span>" +
+        '<span class="txt"><div class="nom">' + esc(nombre) + '</div><div class="sub">' + sub + '</div></span><span class="der">' + saldo + "</span>" +
+        (sel ? '<span class="tilde">' + ICON_D.ok + "</span>" : "") + "</button>" +
+        (editable ? '<button class="editarCuenta" data-k="editar" data-v="' + esc(v) + '" aria-label="Editar ' + esc(nombre) + '">' + ICON_D.lapiz + "</button>" : "") + "</div>";
+    }
+    var h = '<h3>Elegí la cuenta</h3><div class="chico">Lo que elijas se ve en el inicio y en Actividad, y lo nuevo se carga ahí. Para editar una cuenta, tocá el lápiz.</div>' +
+      '<div class="lista" style="margin-top:12px;box-shadow:none;background:var(--variant)">' +
+      fila("TODO", ICON.billetera, "Todas las cuentas", "Patrimonio total", '<div class="m">' + plata(ten.pesos) + "</div>" + (ten.dolares ? '<div class="m">' + plata(ten.dolares, "USD") + "</div>" : ""), false) +
+      (hayExcluidas ? fila("SIN_EXCL", ICON.billetera, "Sin excluidas", "Todas menos las que están fuera del total", "", false) : "") +
+      data.accounts.map(function (a) {
+        return fila(a.id, ICON.billetera, a.name, tipoCuenta(a) + (a["default"] ? " · Predeterminada" : "") + (a.exclude ? " · Fuera del total" : ""),
+          '<div class="m">' + (esMixta(a) ? plata(a.balance) + '</div><div class="m">' + plata(a.balanceUsd || 0, "USD") : plata(a.balance, a.currency)) + "</div>", true);
       }).join("") + "</div>" +
-      '<button class="btn" data-k="nueva">+ Nueva cuenta</button>' + (data.accounts.length > 1 ? '<button class="btn suave" data-k="transferir">Transferir entre cuentas</button>' : "");
+      '<button class="btn" data-k="nueva">+ Nueva cuenta</button>';
     abrirHoja(h, function (hoja) {
       hoja.onclick = function (e) {
         var b = e.target.closest ? e.target.closest("[data-k]") : null;
         if (!b) return;
         var k = b.getAttribute("data-k");
         if (k === "nueva") hojaCuenta(null);
-        else if (k === "transferir") hojaTransferir();
-        else hojaCuenta(k);
+        else if (k === "editar") hojaCuenta(b.getAttribute("data-v"));
+        else if (k === "elegir") {
+          elegirCuenta(b.getAttribute("data-v"));
+          cerrarHoja(); render();
+          aviso(cuentaActual() ? "Estás en " + cuentaActual().name + "." : "Estás viendo " + (act.cuenta === "SIN_EXCL" ? "todas menos las excluidas." : "todas las cuentas."));
+        }
       };
     });
   }
@@ -2567,7 +2663,7 @@
       st.grupos = orden.sort(function (a, b) { return b.items.length - a.items.length || a.pos - b.pos; });
       var clave = normalizar(st.banco.clave || "");
       var c = data.accounts.filter(function (a) { return clave && normalizar(a.name).indexOf(clave) >= 0; })[0];
-      st.cuenta = c ? c.id : (cuentaPred() || {}).id;
+      st.cuenta = c ? c.id : (cuentaParaCargar() || {}).id;
       st.paso = "revisar";
       pintar();
     }
@@ -2755,7 +2851,7 @@
     else if (acc === "tab") { tab = b.getAttribute("data-tab"); window.scrollTo(0, 0); render(); }
     else if (acc === "privacidad") { if (b.tagName !== "INPUT") e.preventDefault(); data.privacy = !data.privacy; guardar(); render(); }
     else if (acc === "actTipo") { act.tipo = b.getAttribute("data-tipo"); act.ver = 10; render(); }
-    else if (acc === "actCuenta") { act.cuenta = b.getAttribute("data-v"); act.ver = 10; render(); }
+    else if (acc === "actCuenta") { elegirCuenta(b.getAttribute("data-v")); render(); }
     else if (acc === "actMes") { act.mes = mesMover(act.mes, +b.getAttribute("data-n")); act.ver = 10; render(); }
     else if (acc === "verMas") { act.ver += 50; document.getElementById("listaAct").innerHTML = listaActividad(); }
     else if (acc === "actReal") { act.real = b.getAttribute("data-v") === "1"; render(); }
@@ -2821,6 +2917,8 @@
 
   data = cargar();
   if (migrado) guardar();
+  act.cuenta = data.cuentaActual || "TODO";
+  if (act.cuenta !== "TODO" && act.cuenta !== "SIN_EXCL" && !cuenta(act.cuenta)) act.cuenta = "TODO";
   render();
   actualizarDolar(false);
 
