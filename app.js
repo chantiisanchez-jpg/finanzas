@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "03/12 21:53";
+  var VERSION = "03/12 22:05";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -561,6 +561,11 @@
   }
   /** Cuenta para cargar algo nuevo: la actual; si está en "Todas", la predeterminada. */
   function cuentaParaCargar() { return cuentaActual() || cuentaPred(); }
+  /** Hasta n caracteres; si es más largo, se corta y lleva "…" (pedido del usuario: 12 en el botón de la cuenta). */
+  function cortarNombre(s, n) {
+    s = String(s || "");
+    return s.length > n ? s.slice(0, n).replace(/\s+$/, "") + "…" : s;
+  }
   function nombreCuentaActual() {
     var a = cuentaActual();
     return a ? a.name : act.cuenta === "SIN_EXCL" ? "Sin excluidas" : "Todas";
@@ -573,7 +578,7 @@
     // La inflación no está en la barra: se abre desde Informes o Ajustes y queda marcada la pestaña de origen.
     var marcada = tab === "inflacion" ? tabVolver : tab;
     for (var i = 0; i < navs.length; i++) navs[i].classList.toggle("sel", navs[i].getAttribute("data-tab") === marcada);
-    if (tab === "inicio") vista.innerHTML = vistaInicio();
+    if (tab === "inicio") { vista.innerHTML = vistaInicio(); ajustarCabecera(); }
     else if (tab === "actividad") vista.innerHTML = vistaActividad();
     else if (tab === "inversiones") vista.innerHTML = vistaInversiones();
     else if (tab === "inflacion") { vista.innerHTML = vistaInflacion(); engancharInflacion(); }
@@ -584,6 +589,42 @@
       document.getElementById("listaAct").innerHTML = listaActividad();
     };
   }
+
+  /**
+   * El saludo y la fecha del inicio se achican según el lugar que deja el nombre de la cuenta (arriba a la derecha):
+   * con un nombre corto quedan grandes; con uno largo, más chicos, para entrar en un renglón. Si ni al mínimo entran,
+   * pasan a dos renglones con el tamaño mínimo.
+   */
+  function ajustarTexto(el, max, min, maxDos, minDos) {
+    if (!el) return;
+    // Primero en un renglón, del tamaño más grande que entre (hasta min).
+    el.style.whiteSpace = "nowrap";
+    var t = max;
+    el.style.fontSize = t + "px";
+    while (t > min && el.scrollWidth > el.clientWidth) { t--; el.style.fontSize = t + "px"; }
+    if (el.scrollWidth <= el.clientWidth) return;
+    // Si no entra, en dos renglones, con un tamaño en el que entre cada palabra.
+    el.style.whiteSpace = "normal";
+    t = maxDos;
+    el.style.fontSize = t + "px";
+    while (t > minDos && el.scrollWidth > el.clientWidth) { t--; el.style.fontSize = t + "px"; }
+  }
+  function ajustarCabecera() {
+    var c = vista.querySelector(".cabecera");
+    if (!c) return;
+    var h1 = c.querySelector("h1"), fecha = c.querySelector(".fecha");
+    ajustarTexto(h1, 30, 22, 25, 19);
+    // La fecha va proporcional al saludo: la mitad de su tamaño (30 → 15 px), y si no entra en un renglón, sigue abajo.
+    if (fecha && h1) {
+      fecha.style.fontSize = Math.max(11, Math.round(parseFloat(h1.style.fontSize) / 2)) + "px";
+      fecha.style.whiteSpace = "normal";
+    }
+  }
+  var esperaAjuste = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(esperaAjuste);
+    esperaAjuste = setTimeout(function () { if (tab === "inicio") ajustarCabecera(); }, 100);
+  });
 
   function filaMov(t, mostrarFecha) {
     var a = cuenta(t.accountId);
@@ -638,9 +679,9 @@
     // de la cuenta entre en un celular, la derecha puede ocupar hasta el 60 % y el nombre pasa a dos renglones.
     var h = '<div class="cabecera"><div class="saludo"><div class="fecha">' + fecha + "</div><h1>" + saludo() + "</h1></div>" +
       '<div class="arriba"><button class="btnAyuda" data-acc="ayuda" aria-label="Ayuda">?</button>' +
-      '<button class="btnCuentas selCuenta" data-acc="cuentas" aria-label="Cuenta: ' + esc(nombreCuentaActual()) + '. Tocá para cambiarla">' + ICON.billetera +
-      '<span class="txtCuenta"><span class="etq">Cuenta</span><span class="nomCuenta">' + esc(actual ? actual.name : act.cuenta === "SIN_EXCL" ? "Todas menos las excluidas" : "Todas las cuentas") + "</span></span>" +
-      '<span class="flechita">▾</span></button></div></div>';
+      '<button class="cuentaChip" data-acc="cuentas" aria-label="Cuenta: ' + esc(nombreCuentaActual()) + '. Tocá para cambiarla">' +
+      '<span class="nomCuenta">' + esc(cortarNombre(nombreCuentaActual(), 12)) + "</span>" +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg></button></div></div>';
     h += '<div class="hero"><div class="entre"><span style="opacity:.85;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (actual ? "Saldo de la cuenta" : "Patrimonio total") + '</span><span class="fila" style="gap:8px">' +
       '<span class="moneda"><button data-acc="moneda" data-m="ARS" class="' + (mon === "ARS" ? "sel" : "") + '">$</button><button data-acc="moneda" data-m="USD" class="' + (mon === "USD" ? "sel" : "") + '">US$</button></span>' +
       '<button class="ojo" data-acc="privacidad">' + (data.privacy ? ICON.ojoNo : ICON.ojo) + "</button></span></div>" +
