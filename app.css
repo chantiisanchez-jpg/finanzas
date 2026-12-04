@@ -212,6 +212,10 @@ details.ayuda p { margin: 8px 0 2px; color: var(--fg); line-height: 1.45; }
   -webkit-user-select: none; user-select: none; cursor: grab;
 }
 .nomD { font-size: 20px; font-weight: 800; margin: 12px 0 6px; overflow-wrap: anywhere; }
+/* Nombre de un movimiento del extracto: se toca para cambiarlo (y queda guardado para la próxima). */
+.renom { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.renom .lapiz { width: .85em; height: .85em; fill: var(--primary); margin-left: 6px; vertical-align: -1px; }
+.renom + .muy-chico { font-weight: 400; margin-top: 2px; }
 .montoD { font-size: 30px; font-weight: 800; letter-spacing: -.5px; }
 .pill { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 10px; background: var(--variant); color: var(--muted); margin-right: 6px; white-space: nowrap; }
 .pill.gasto { background: rgba(217, 63, 69, .14); color: var(--expense); }

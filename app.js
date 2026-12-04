@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "03/12 21:06";
+  var VERSION = "03/12 21:23";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -176,8 +176,20 @@
       accounts: [{ id: nuevoId("acc"), name: "Principal", balance: 0, balanceUsd: 0, currency: "MIXTA", exclude: false, "default": true }],
       migMixta: true,
       transactions: [], customExpense: [], customIncome: [], usdRate: 1280, monthlyInflation: 3.8,
-      themeMode: "SYSTEM", privacy: false, appLock: false, categoryMemory: {}, ipcOverrides: {}, investments: [], portfolioValue: 0
+      themeMode: "SYSTEM", privacy: false, appLock: false, categoryMemory: {}, nameMemory: {}, ipcOverrides: {}, investments: [], portfolioValue: 0
     };
+  }
+  /** Los campos que pueden faltar en datos viejos o en una copia de seguridad vieja. */
+  function completarCampos(d) {
+    d.customExpense = d.customExpense || [];
+    d.customIncome = d.customIncome || [];
+    d.exchanges = d.exchanges || [];
+    d.categoryMemory = d.categoryMemory || {};
+    d.nameMemory = d.nameMemory || {};
+    d.ipcOverrides = d.ipcOverrides || {};
+    d.investments = d.investments || [];
+    if (typeof d.portfolioValue !== "number") d.portfolioValue = 0;
+    if (typeof d.usdRate !== "number") d.usdRate = 1280;
   }
   function cargar() {
     var raw = null;
@@ -189,11 +201,7 @@
     d.customExpense = d.customExpense || [];
     d.customIncome = d.customIncome || [];
     d.exchanges = d.exchanges || [];
-    d.categoryMemory = d.categoryMemory || {};
-    d.ipcOverrides = d.ipcOverrides || {};
-    d.investments = d.investments || [];
-    if (typeof d.portfolioValue !== "number") d.portfolioValue = 0;
-    if (typeof d.usdRate !== "number") d.usdRate = 1280;
+    completarCampos(d);
     if (d.usdAuto === undefined) d.usdAuto = "oficial";
     if (!d.migMixta) {
       var pred = d.accounts.filter(function (a) { return a["default"]; })[0] || d.accounts[0];
@@ -262,6 +270,20 @@
     return disp.indexOf("Otros") >= 0 ? "Otros" : disp[0];
   }
   function recordar(t) { if (t.name) data.categoryMemory[claveMemoria(t.type, t.name)] = t.category; }
+
+  // ---------- Nombres que el usuario cambió al importar ("TRANSFERENCIA A JUAN PEREZ" → "Kiosco esquina") ----------
+  // Se guardan en data.nameMemory: { "E:transferencia a juan perez": "Kiosco esquina" }. La clave es el concepto del
+  // banco sin mayúsculas, acentos, números ni signos, así el mismo destinatario coincide aunque cambie el número de operación.
+  function claveNombre(tipo, concepto) {
+    return (tipo === "EXPENSE" ? "E:" : "I:") + normalizar(concepto).replace(/[^a-z ]/g, " ").split(" ").filter(Boolean).join(" ");
+  }
+  /** El nombre guardado para ese concepto del banco, o null. */
+  function nombreGuardado(tipo, concepto) {
+    var k = claveNombre(tipo, concepto);
+    return k.length > 2 && data.nameMemory[k] ? data.nameMemory[k] : null;
+  }
+  /** El concepto original del banco de un movimiento ya cargado (si se le cambió el nombre, queda en bankName). */
+  function conceptoBanco(t) { return t.bankName || t.name || ""; }
   function efecto(t) { var v = montoEnCuenta(t); return t.type === "EXPENSE" ? -v : v; }
   /** Aplica (signo 1) o revierte (signo -1) un movimiento sobre el saldo de su cuenta, en la moneda que corresponde. */
   function aplicar(t, signo) {
@@ -366,8 +388,14 @@
     deshacer: '<svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>',
     lista: '<svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>',
     volver: '<svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>',
-    cartas: '<svg viewBox="0 0 24 24" style="width:18px;height:18px;vertical-align:-3px"><path d="m2.53 19.65 1.34.56v-9.03l-2.43 5.86c-.41 1.02.08 2.19 1.09 2.61zm19.5-3.7L17.07 3.98c-.31-.75-1.04-1.21-1.81-1.23-.26 0-.53.04-.79.15L7.1 5.95c-.75.31-1.21 1.03-1.23 1.8-.01.27.04.54.15.8l4.96 11.97c.31.76 1.05 1.22 1.83 1.23.26 0 .52-.05.77-.15l7.36-3.05c1.02-.42 1.51-1.59 1.09-2.6zM7.88 8.75c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-2 11c0 1.1.9 2 2 2h1.45l-3.45-8.34v6.34z"/></svg>'
+    cartas: '<svg viewBox="0 0 24 24" style="width:18px;height:18px;vertical-align:-3px"><path d="m2.53 19.65 1.34.56v-9.03l-2.43 5.86c-.41 1.02.08 2.19 1.09 2.61zm19.5-3.7L17.07 3.98c-.31-.75-1.04-1.21-1.81-1.23-.26 0-.53.04-.79.15L7.1 5.95c-.75.31-1.21 1.03-1.23 1.8-.01.27.04.54.15.8l4.96 11.97c.31.76 1.05 1.22 1.83 1.23.26 0 .52-.05.77-.15l7.36-3.05c1.02-.42 1.51-1.59 1.09-2.6zM7.88 8.75c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-2 11c0 1.1.9 2 2 2h1.45l-3.45-8.34v6.34z"/></svg>',
+    lapiz: '<svg viewBox="0 0 24 24" class="lapiz"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>'
   };
+  /** El nombre de un movimiento del extracto, tocable para cambiarlo; abajo, el concepto del banco si se cambió. */
+  function nombreTocable(it, attr) {
+    return '<button class="renom" ' + attr + ">" + esc(it.nombre) + ICON_D.lapiz + "</button>" +
+      (it.nombre !== it.m.concepto ? '<div class="muy-chico">Banco: ' + esc(it.m.concepto) + (it.auto ? ' · <b style="color:var(--info)">nombre guardado</b>' : "") + "</div>" : "");
+  }
 
   // Íconos del lector de tickets.
   var ICON_T = {
@@ -917,6 +945,12 @@
       '</div><div class="chico" style="margin:14px 0 8px">Ingresos</div><div class="chips">' +
       (data.customIncome.length ? data.customIncome.map(function (c) { return '<span class="chip"><span class="punto" style="background:' + colorCat(c) + '"></span>' + esc(c) + "</span>"; }).join("") : '<span class="chico">Ninguna</span>') +
       '</div><div class="dos" style="margin-top:6px"><button class="btn suave" data-acc="nuevaCat" data-tipo="EXPENSE">+ De gasto</button><button class="btn suave" data-acc="nuevaCat" data-tipo="INCOME">+ De ingreso</button></div></div>';
+    var nombres = Object.keys(data.nameMemory).sort();
+    h += '<h2>Nombres que cambiaste</h2><div class="tarjeta"><div class="chico">Al importar un extracto, tocá el nombre de un movimiento para cambiarlo (ej: "Transferencia a Juan Pérez" → "Kiosco esquina"). La próxima vez se cambia solo.</div>' +
+      (nombres.length ? nombres.map(function (k) {
+        return '<div class="clave"><span style="min-width:0"><div style="color:var(--fg);font-weight:600">' + esc(data.nameMemory[k]) + '</div><div class="muy-chico">' + (k.charAt(0) === "E" ? "Gasto" : "Ingreso") + " · banco: " + esc(k.slice(2)) + "</div></span>" +
+          '<button class="link" data-acc="borrarNombre" data-k="' + esc(k) + '">Borrar</button></div>';
+      }).join("") : '<div class="chico" style="margin-top:8px">Todavía no cambiaste ninguno.</div>') + "</div>";
     h += '<h2>Copia de seguridad</h2><div class="tarjeta"><div class="chico">Guardá un archivo con todos tus datos (para pasarlos a otro teléfono o por si se borra Safari).</div>' +
       '<button class="btn" data-acc="exportar">Guardar copia</button><button class="btn suave" data-acc="cargarCopia">Cargar una copia</button><input id="archivo" type="file" accept="application/json,.json" style="display:none"></div>';
     h += '<h2>Datos</h2><div class="tarjeta"><div class="clave"><span>Cuentas</span><span>' + data.accounts.length + '</span></div><div class="clave"><span>Movimientos</span><span>' + data.transactions.length + '</span></div><div class="clave"><span>Versión</span><span>web ' + esc(VERSION) + "</span></div>" +
@@ -2093,11 +2127,7 @@
     };
     lector.readAsText(archivo);
   }
-  function cargarDesde(d) {
-    d.customExpense = d.customExpense || []; d.customIncome = d.customIncome || []; d.exchanges = d.exchanges || []; d.categoryMemory = d.categoryMemory || {};
-    if (typeof d.usdRate !== "number") d.usdRate = 1280;
-    return d;
-  }
+  function cargarDesde(d) { completarCampos(d); return d; }
 
   // ---------- Hoja: cuentas (botón arriba a la derecha) ----------
 
@@ -2274,7 +2304,7 @@
         h += '<div class="lista" style="margin-top:10px;box-shadow:none;background:var(--variant)">' + vis.map(function (it) {
           var cats = categorias(it.tipo);
           return '<div class="mov" style="align-items:flex-start"><input type="checkbox" data-i="' + it.i + '"' + (it.sel ? " checked" : "") + ' style="width:22px;height:22px;margin-top:2px;flex:none;accent-color:var(--primary)">' +
-            '<span class="txt"><div class="nom" style="white-space:normal">' + esc(it.m.concepto) + '</div><div class="sub">' + fechaCorta(it.m.fecha) +
+            '<span class="txt"><div class="nom" style="white-space:normal">' + nombreTocable(it, 'data-ren="' + it.i + '"') + '</div><div class="sub">' + fechaCorta(it.m.fecha) +
             (it.dup ? ' · <b style="color:var(--warning)">Ya cargado</b>' : "") + (it.m.interno ? ' · <b style="color:var(--muted)">Movimiento interno</b>' : "") + (it.mismo ? ' · <b style="color:var(--info)">Unificado</b>' : "") + "</div>" +
             '<select data-c="' + it.i + '" class="selCat">' + cats.map(function (c) { return '<option' + (c === it.cat ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("") + "</select></span>" +
             '<span class="der"><div class="m ' + (it.tipo === "EXPENSE" ? "" : "ingreso") + '">' + plata(it.tipo === "EXPENSE" ? -it.monto : it.monto, "ARS", it.tipo !== "EXPENSE") + "</div></span></div>";
@@ -2286,7 +2316,7 @@
       } else if (st.paso === "comparar") {
         var p = st.pares[st.par];
         h = '<h3>¿Es el mismo movimiento?</h3><div class="chico">' + (st.par + 1) + " de " + st.pares.length + ". Ya cargaste a mano uno con el mismo monto. Si es el mismo, no se duplica: se unifican.</div>" +
-          cajaMov("Del extracto", p.item.m.concepto, p.item.m.fecha, p.item.monto, p.item.cat, p.item.tipo) +
+          cajaMov("Del extracto", p.item.nombre, p.item.m.fecha, p.item.monto, p.item.cat, p.item.tipo) +
           cajaMov("Cargado a mano", p.manual.name, p.manual.date, p.manual.amount, p.manual.category, p.manual.type) +
           '<div class="dos"><button class="btn suave" data-mismo="0">No, son distintos</button><button class="btn" data-mismo="1">Sí, es el mismo</button></div>';
       } else if (st.paso === "final") {
@@ -2319,7 +2349,7 @@
         '<div class="barra prog"><div style="width:' + Math.round(st.g / n * 100) + '%"></div></div>';
       if (st.verItems) {
         var act = gr.items.filter(function (it) { return !it.excluido; });
-        h += '<div class="nomD" style="font-size:17px;margin:4px 0 2px">' + esc(gr.items[0].m.concepto) + "</div>" +
+        h += '<div class="nomD" style="font-size:17px;margin:4px 0 2px">' + nombreTocable(gr.items[0], 'data-gren="1"') + "</div>" +
           '<div class="chico">' + gr.items.length + " movimientos · " + act.length + " quedan · total " + plata(act.reduce(function (s, it) { return s + it.monto; }, 0), monVista()) + "</div>" +
           '<div class="muy-chico" style="margin:6px 0 4px">Deslizá a la izquierda para borrarlo · a la derecha para confirmarlo. Lo que no toques sigue a la tarjeta.</div>';
         h += gr.items.map(function (it) {
@@ -2344,7 +2374,7 @@
       h += '<div class="tarjetaD" id="tarjetaD">' +
         '<div class="fila"><span class="pill ' + clase + '">' + (gasto ? "Gasto" : "Ingreso") + "</span>" + (cant > 1 ? '<span class="pill">× ' + cant + " movimientos</span>" : "") +
         '<span style="flex:1"></span><span class="pill ingreso sello" data-sello="1">CARGAR</span><span class="pill gasto sello" data-sello="0">DESCARTAR</span></div>' +
-        '<div class="nomD">' + esc(gr.items[0].m.concepto) + "</div>" +
+        '<div class="nomD">' + nombreTocable(gr.items[0], 'data-gren="1"') + "</div>" +
         '<div class="montoD ' + clase + '">' + plata(gasto ? -total : total, monVista(), !gasto) + '</div><div class="chico">' + det + "</div>" +
         (gr.items.length > 1 ? '<button class="verMovs ' + (gasto ? "fondo-gasto" : "fondo-ingreso") + '" data-vert="1">' + ICON_D.lista + '<span style="flex:1;text-align:left">Ver los ' + gr.items.length + " movimientos</span>" +
           (revisados ? '<span class="muy-chico">' + revisados + " revisados</span>" : "") + "<span>›</span></button>" : "") +
@@ -2445,6 +2475,43 @@
       pintar();
     }
 
+    /**
+     * Cambia el nombre de esos movimientos ("TRANSFERENCIA A JUAN PEREZ" → "Kiosco esquina") y lo guarda en
+     * data.nameMemory, así la próxima vez que aparezca el mismo concepto se cambia solo. Vacío = vuelve al del banco.
+     */
+    function renombrar(items) {
+      var base = items[0];
+      var nuevo = prompt("Nombre para «" + base.m.concepto + "»\nSe va a usar solo cada vez que aparezca en un extracto. Dejalo vacío para volver al nombre del banco.", base.nombre);
+      if (nuevo == null) return;
+      nuevo = nuevo.replace(/\s+/g, " ").trim();
+      var volver = !nuevo;
+      var claves = {};
+      items.forEach(function (it) { claves[claveNombre(it.tipo, it.m.concepto)] = it.m.concepto; });
+      Object.keys(claves).forEach(function (k) {
+        if (volver || nuevo === claves[k]) delete data.nameMemory[k]; else data.nameMemory[k] = nuevo;
+      });
+      // Se aplica a todos los de este extracto con el mismo concepto, aunque estén en otra tarjeta.
+      st.items.forEach(function (x) {
+        if (!claves[claveNombre(x.tipo, x.m.concepto)]) return;
+        x.nombre = volver ? x.m.concepto : nuevo; x.auto = false;
+        if (!x.catMano) x.cat = sugerir(x.nombre, x.tipo);
+      });
+      st.grupos.forEach(function (gr) { if (!gr.items.some(function (x) { return x.catMano; })) gr.cat = gr.items[0].cat; });
+      // Y a los que ya estaban cargados con ese concepto, si quiere.
+      var previos = data.transactions.filter(function (t) {
+        return claves[claveNombre(t.type, conceptoBanco(t))] && t.name !== (volver ? conceptoBanco(t) : nuevo);
+      });
+      if (previos.length && confirm("Ya tenés " + nMovs(previos.length) + " cargados con ese concepto. ¿" + (volver ? "Les vuelvo a poner el nombre del banco" : "Les cambio el nombre a «" + nuevo + "»") + " también?")) {
+        previos.forEach(function (t) {
+          var orig = conceptoBanco(t);
+          t.name = volver ? orig : nuevo;
+          if (t.name !== orig) t.bankName = orig; else delete t.bankName;
+        });
+      }
+      guardar(); pintar();
+      aviso(volver ? "Vuelve a usarse el nombre del banco." : "Listo: la próxima vez se va a llamar «" + nuevo + "» solo.");
+    }
+
     function empezarDeslizar() {
       if (!cuentaCompatible()) return;
       st.g = 0; st.hist = []; st.verItems = false; st.itemHist = [];
@@ -2482,9 +2549,12 @@
         var tipo = m.monto < 0 ? "EXPENSE" : "INCOME", monto = Math.abs(m.monto);
         var ext = m.operacion ? "mp:" + m.operacion : null;
         var dup = existentes.some(function (t) {
-          return (ext && t.externalId === ext) || (t.date === m.fecha && t.type === tipo && Math.abs(t.amount - monto) < 0.01 && String(t.name).toLowerCase() === String(m.concepto).toLowerCase());
+          return (ext && t.externalId === ext) || (t.date === m.fecha && t.type === tipo && Math.abs(t.amount - monto) < 0.01 && conceptoBanco(t).toLowerCase() === String(m.concepto).toLowerCase());
         });
-        return { i: i, m: m, tipo: tipo, monto: monto, cat: sugerir(m.concepto, tipo), catMano: false, sel: !dup && !m.interno, dup: dup, mismo: null, clave: claveComercio(m.concepto), excluido: false, confirmado: false };
+        // Si antes le cambió el nombre a este concepto, se usa el nombre suyo (y la categoría que eligió para ese nombre).
+        var guardado = nombreGuardado(tipo, m.concepto);
+        var nombre = guardado || m.concepto;
+        return { i: i, m: m, tipo: tipo, monto: monto, nombre: nombre, auto: !!guardado, cat: sugerir(nombre, tipo), catMano: false, sel: !dup && !m.interno, dup: dup, mismo: null, clave: claveComercio(nombre), excluido: false, confirmado: false };
       });
       // Tarjetas del modo deslizar: los que hay que revisar, agrupados por comercio y tipo; las más grandes primero.
       var porClave = {}, orden = [];
@@ -2537,9 +2607,11 @@
       var a = cuenta(cuentaId);
       var monImp = monedaExtracto(a);
       var nuevos = st.items.filter(function (it) { return it.sel; }).map(function (it) {
-        var t = { id: nuevoId("tx"), type: it.tipo, name: it.m.concepto, amount: r2(it.monto), category: it.cat, accountId: cuentaId, date: it.m.fecha, comment: "Importado de extracto " + st.banco.nombre, currency: monImp };
+        var t = { id: nuevoId("tx"), type: it.tipo, name: it.nombre, amount: r2(it.monto), category: it.cat, accountId: cuentaId, date: it.m.fecha, comment: "Importado de extracto " + st.banco.nombre, currency: monImp };
         if (monImp === "USD") { t.rate = data.usdRate; t.rateSource = data.usdAuto || "manual"; }
         if (it.m.operacion) t.externalId = "mp:" + it.m.operacion;
+        // El concepto original del banco queda guardado: sirve para no duplicar al importar de nuevo el mismo extracto.
+        if (it.nombre !== it.m.concepto) t.bankName = it.m.concepto;
         return t;
       });
       st.items.forEach(function (it) { if (!it.sel && it.mismo && it.m.operacion) it.mismo.externalId = "mp:" + it.m.operacion; });
@@ -2572,7 +2644,7 @@
     };
 
     hoja.onclick = function (e) {
-      var d = e.target.closest ? e.target.closest("[data-desl],[data-dec],[data-deshacer],[data-dterm],[data-vert],[data-gcat],[data-gnueva],[data-idec],[data-ideshacer]") : null;
+      var d = e.target.closest ? e.target.closest("[data-desl],[data-dec],[data-deshacer],[data-dterm],[data-vert],[data-gcat],[data-gnueva],[data-idec],[data-ideshacer],[data-ren],[data-gren]") : null;
       if (d) {
         if (d.hasAttribute("data-desl")) empezarDeslizar();
         else if (d.hasAttribute("data-dec")) salir(d.getAttribute("data-dec") === "1");
@@ -2585,6 +2657,8 @@
           if (nueva && nueva.trim()) { var c = agregarCategoria(st.grupos[st.g].tipo, nueva); if (c) elegirCatGrupo(c); }
         } else if (d.hasAttribute("data-idec")) decidirItem(st.items[+d.getAttribute("data-it")], d.getAttribute("data-idec") === "0");
         else if (d.hasAttribute("data-ideshacer")) deshacerItem();
+        else if (d.hasAttribute("data-ren")) renombrar([st.items[+d.getAttribute("data-ren")]]);
+        else if (d.hasAttribute("data-gren")) renombrar(st.grupos[st.g].items);
         return;
       }
       var b = e.target.closest ? e.target.closest("[data-b],[data-r],[data-f],[data-todos],[data-sig],[data-mismo],[data-ok],[data-volver]") : null;
@@ -2719,6 +2793,10 @@
     } else if (acc === "nuevaCat") {
       var n = prompt("Nombre de la nueva categoría");
       if (n && n.trim()) { agregarCategoria(b.getAttribute("data-tipo"), n); render(); }
+    } else if (acc === "borrarNombre") {
+      // Solo deja de cambiarse en los próximos extractos; lo ya cargado conserva el nombre que tiene.
+      delete data.nameMemory[b.getAttribute("data-k")]; guardar(); render();
+      aviso("Listo. Lo que ya estaba cargado conserva su nombre.");
     } else if (acc === "exportar") exportar();
     else if (acc === "cargarCopia") {
       var inp = document.getElementById("archivo");
