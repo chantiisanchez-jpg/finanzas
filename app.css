@@ -160,8 +160,26 @@ h2 { font-size: 19px; margin: 22px 0 10px; letter-spacing: -.2px; }
 /* Muestra la cuenta actual; si el nombre es largo, se corta con "…". */
 .btnAyuda { flex: none; }
 .btnCuentas { min-width: 0; }
-.btnCuentas .nomCuenta { max-width: 104px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.btnCuentas .flechita { font-size: 11px; opacity: .75; }
+/* Cabecera del inicio: fecha y saludo a la izquierda; ayuda y cuenta actual a la derecha, en la misma fila.
+   La derecha puede ocupar hasta el 60 % para que el nombre de la cuenta se lea en un celular. */
+.cabecera { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cabecera .saludo { flex: 1 1 0; min-width: 0; }
+.cabecera .saludo .fecha { overflow-wrap: anywhere; }
+.arriba { flex: 0 0 auto; max-width: 62%; min-width: 0; display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 8px; }
+.selCuenta { margin: 0; padding: 7px 12px; border-radius: 16px; text-align: left; gap: 8px; min-width: 0; }
+/* Celulares angostos: sin el ícono de billetera y con el saludo un poco más chico, para que entre el nombre. */
+@media (max-width: 359px) {
+  .selCuenta svg { display: none; }
+  .selCuenta { padding: 7px 10px; }
+  .selCuenta .nomCuenta { font-size: 14px; }
+  .cabecera h1 { font-size: 26px; }
+  .cabecera .saludo .fecha { font-size: 14px; }
+}
+.selCuenta .txtCuenta { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.selCuenta .etq { font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+/* Si el nombre es muy largo, pasa a dos renglones antes de cortarse. */
+.selCuenta .nomCuenta { font-size: 15px; color: var(--fg); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.btnCuentas .flechita { font-size: 12px; opacity: .75; flex: none; }
 /* Hoja "Elegí la cuenta": la fila elige; el lápiz de la derecha edita. */
 .filaCuenta { display: flex; align-items: center; }
 .filaCuenta + .filaCuenta { border-top: 1px solid var(--line); }

@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "03/12 21:40";
+  var VERSION = "03/12 21:53";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -634,11 +634,14 @@
     var ing = totalMesEn("INCOME", mes, mon), gas = totalMesEn("EXPENSE", mes, mon);
     var pct = ing > 0 ? Math.min(100, gas / ing * 100) : (gas > 0 ? 100 : 0);
     var hayMes = data.transactions.some(function (t) { return mesDe(t.date) === mes && enFiltro(t); });
-    var h = '<div class="entre" style="align-items:flex-start"><div style="min-width:0"><div class="fecha">' + fecha + "</div><h1>" + saludo() + "</h1></div>" +
-      '<div class="fila" style="gap:8px;margin-top:8px;min-width:0"><button class="btnAyuda" data-acc="ayuda" aria-label="Ayuda">?</button>' +
-      '<button class="btnCuentas" data-acc="cuentas" style="margin-top:0" aria-label="Cuenta: ' + esc(nombreCuentaActual()) + '. Tocá para cambiarla">' + ICON.billetera +
-      '<span class="nomCuenta">' + esc(nombreCuentaActual()) + '</span><span class="flechita">▾</span></button></div></div>';
-    h += '<div class="hero"><div class="entre"><span style="opacity:.85;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (actual ? "Saldo de " + esc(actual.name) : "Patrimonio total") + '</span><span class="fila" style="gap:8px">' +
+    // Fecha y saludo a la izquierda; ayuda y cuenta actual arriba a la derecha, en la misma fila. Para que el nombre
+    // de la cuenta entre en un celular, la derecha puede ocupar hasta el 60 % y el nombre pasa a dos renglones.
+    var h = '<div class="cabecera"><div class="saludo"><div class="fecha">' + fecha + "</div><h1>" + saludo() + "</h1></div>" +
+      '<div class="arriba"><button class="btnAyuda" data-acc="ayuda" aria-label="Ayuda">?</button>' +
+      '<button class="btnCuentas selCuenta" data-acc="cuentas" aria-label="Cuenta: ' + esc(nombreCuentaActual()) + '. Tocá para cambiarla">' + ICON.billetera +
+      '<span class="txtCuenta"><span class="etq">Cuenta</span><span class="nomCuenta">' + esc(actual ? actual.name : act.cuenta === "SIN_EXCL" ? "Todas menos las excluidas" : "Todas las cuentas") + "</span></span>" +
+      '<span class="flechita">▾</span></button></div></div>';
+    h += '<div class="hero"><div class="entre"><span style="opacity:.85;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (actual ? "Saldo de la cuenta" : "Patrimonio total") + '</span><span class="fila" style="gap:8px">' +
       '<span class="moneda"><button data-acc="moneda" data-m="ARS" class="' + (mon === "ARS" ? "sel" : "") + '">$</button><button data-acc="moneda" data-m="USD" class="' + (mon === "USD" ? "sel" : "") + '">US$</button></span>' +
       '<button class="ojo" data-acc="privacidad">' + (data.privacy ? ICON.ojoNo : ICON.ojo) + "</button></span></div>" +
       // Total en la moneda elegida con $ / US$ (lo de la otra moneda se convierte al dólar elegido).
