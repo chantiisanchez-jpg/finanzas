@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 00:19";
+  var VERSION = "11/12 00:25";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -1664,28 +1664,14 @@
     var h = '<div class="tiposInv">' + TIPOS_INV.map(function (t) {
       return '<button data-acc="invTipo" data-v="' + t[0] + '"' + (t[0] === "divisas" ? "" : ' class="pronto"') + '><span class="c">' + t[2] + "</span>" + t[1] + "</button>";
     }).join("") + "</div>";
-    h += '<h1>Inversiones</h1><div class="chico" style="margin:-8px 0 14px">Rendimiento real de tu cartera</div>';
+    h += '<h1>Inversiones</h1><div class="chico" style="margin:-8px 0 14px">Tu plata invertida</div>';
     h += '<button class="hero" data-acc="invValor" style="display:block;width:100%;text-align:left;color:var(--on-hero)"><div class="entre"><span style="opacity:.85">Valor actual de la cartera</span><span style="opacity:.8">✎</span></div>' +
       '<div class="monto">' + plata(data.portfolioValue || 0) + '</div><div style="opacity:.7;font-size:12px">' +
       (data.portfolioValueDate ? "Valuada el " + fechaLarga(data.portfolioValueDate) + " · tocá para actualizar" : "Tocá para cargar cuánto vale hoy todo lo invertido") + "</div>" +
       '<div class="fila" style="gap:24px;margin-top:14px"><div><div style="opacity:.7;font-size:12px">Aportado</div><b style="color:var(--accent)">' + plata(r.aportado) + '</b></div><div><div style="opacity:.7;font-size:12px">Retirado</div><b style="color:var(--accent)">' + plata(r.retirado) + "</b></div></div></button>";
-    if (r.cant > 0) {
-      var gana = r.diferencia > 0;
-      h += '<div class="tarjeta" style="margin-top:14px"><div class="entre"><b style="font-size:16px">¿Le ganaste a la inflación?</b><span class="etiqueta" style="font-size:14px;padding:5px 14px;' +
-        (gana ? "background:rgba(21,128,61,.14);color:var(--income)" : "background:rgba(220,38,38,.14);color:var(--expense)") + '">' + (gana ? "Sí" : "No") + "</span></div>" +
-        '<div class="chico" style="margin-top:10px">Si cada aporte hubiera seguido al IPC tendrías ' + plata(r.referencia) + ". Tu cartera vale " + plata(r.valor) + ": " +
-        (r.diferencia >= 0 ? "le ganaste por " : "perdiste ") + plata(Math.abs(r.diferencia)) + (r.difPct != null ? " (" + pct(r.difPct * 100, 1, true) + ")" : "") + " en pesos de hoy.</div>" +
-        '<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:6px">' +
-        '<div class="clave"><span>Rendimiento nominal anual</span><span>' + (r.tirNominal == null ? "—" : pct(r.tirNominal * 100)) + "</span></div>" +
-        '<div class="clave"><span>Rendimiento real anual</span><span class="' + (r.tirReal == null ? "" : r.tirReal >= 0 ? "ingreso" : "gasto") + '">' + (r.tirReal == null ? "—" : pct(r.tirReal * 100, 1, true)) + "</span></div>" +
-        '<div class="clave"><span>Inflación anualizada del período</span><span class="gasto">' + (r.infAnual == null ? "—" : pct(r.infAnual * 100)) + "</span></div></div>" +
-        (r.faltan ? '<div class="muy-chico" style="color:var(--warning)">' + r.faltan + " movimientos no tienen IPC para su mes y se tomaron sin ajustar.</div>" : "") +
-        (!(data.portfolioValue > 0) ? '<div class="muy-chico" style="color:var(--warning);margin-top:4px">Cargá el valor actual de la cartera (tarjeta de arriba) para que el cálculo tenga sentido.</div>' : "") + "</div>";
-    }
-    var dv0 = divisasInversion();
-    // Disponible (pedido del usuario): pesos en Inversiones que no están en ningún instrumento (aportes sin invertir y ventas de dólares).
-    h += '<h2>Disponible</h2><div class="tarjeta"><div class="entre"><div class="kpi"><div class="chico">Sin invertir</div><div class="valor">' + plata(dv0.pesos) + "</div></div></div>" +
-      '<div class="muy-chico" style="margin-top:6px">Pesos que pasaste a Inversiones y todavía no están en ningún instrumento.</div></div>';
+    // "¿Le ganaste a la inflación?" se sacó a pedido del usuario (11/12/2026); analizarCartera() sigue dando Aportado y Retirado.
+    // Composición arriba y Aportes y retiros al final (pedido del usuario); Disponible ya se ve en la composición.
+    h += tarjetaComposicion();
     h += '<div class="entre"><h2>Aportes y retiros</h2><span class="chico">' + nMovs(lista.length) + "</span></div>";
     h += '<div class="lista">' + (lista.length ? lista.map(function (f) {
       var col = COLOR_INVERSION[f.category] || "#8B95A1", aporte = f.kind === "APORTE";
@@ -1694,7 +1680,7 @@
         '<span class="der"><div class="m">' + (aporte ? "+" : "−") + plata(f.amount, f.currency) + '</div><div class="muy-chico">' + fechaCorta(f.date) + "</div></span></button>";
     }).join("") : '<div class="vacio">Todavía no cargaste inversiones.<br>Registrá cada aporte (plata que pasás de una cuenta a tu cartera) y cada retiro con el botón <b>Nuevo aporte</b>.</div>') + "</div>";
     // Espacio al final para que el botón Nuevo aporte no tape lo último.
-    h += tarjetaComposicion() + '<div style="height:76px"></div>';
+    h += '<div style="height:76px"></div>';
     h += '<button class="fab" data-acc="invNuevo">' + ICON.mas + "Nuevo aporte</button>";
     return h;
   }
