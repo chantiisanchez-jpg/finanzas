@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "10/12 23:01";
+  var VERSION = "10/12 23:19";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -69,6 +69,7 @@
     buscar: '<svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>',
     divisas: '<svg viewBox="0 0 24 24"><path d="M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4z"/></svg>',
     importar: '<svg viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zM8 15.01l1.41 1.41L11 14.84V19h2v-4.16l1.59 1.59L16 15.01 12.01 11z"/></svg>',
+    inversiones: '<svg viewBox="0 0 24 24"><path d="m3.5 18.49 6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/></svg>',
     ticket: '<svg viewBox="0 0 24 24"><path d="M19.5 3.5 18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2v14H3v3a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V2l-1.5 1.5zM19 19a1 1 0 0 1-2 0v-3H8V5h11v14z"/></svg>'
   };
 
@@ -91,10 +92,32 @@
     var frac = dec > 0 ? "," + String(esc2 % unidad).padStart(dec, "0") : "";
     return (v < 0 && esc2 !== 0 ? "-" : "") + ent + frac;
   }
+  /**
+   * Monto para mostrar (pedido del usuario, 10/12/2026). Solo cambia cómo se ve: el valor guardado no se toca.
+   * Desde 100 millones, sin decimales (redondeado). Desde mil millones, abreviado y redondeado a 2 decimales:
+   * MM (mil millones), billones (millón de millones) y trillones (millón de billones). Ej.: $1,25 MM, US$ 3 billones.
+   */
+  function montoTexto(a) {
+    // Primero se redondea (a centavos, o a enteros desde 100 millones) y con eso se elige el formato.
+    var r = Math.round(a * 100) / 100, escalas = [[1e18, " trillones"], [1e12, " billones"], [1e9, " MM"]];
+    if (r >= 1e8) r = Math.round(r);
+    a = r;
+    for (var i = 0; i < escalas.length; i++) {
+      if (a >= escalas[i][0]) {
+        var t = numero(a / escalas[i][0], 2, true).replace(/,?0+$/, "");
+        return t + (t === "1" && i < 2 ? escalas[i][1].replace("ones", "ón") : escalas[i][1]);
+      }
+    }
+    return numero(a, a >= 1e8 ? 0 : 2, true);
+  }
+  // Montos reales de lo que se mostró abreviado, por texto ("$1,25 MM"), en el orden en que se armaron; los usa el ⓘ.
+  var abreviados = {};
   function plata(v, moneda, conSigno) {
     if (data.privacy) return "$ •••••";
     var signo = v < 0 ? "-" : (conSigno && v > 0 ? "+" : "");
-    return signo + (moneda === "USD" ? "US$ " : "$") + numero(Math.abs(v), 2, true);
+    var txt = (moneda === "USD" ? "US$ " : "$") + montoTexto(Math.abs(v));
+    if (/ (MM|bill|trill)/.test(txt)) (abreviados[txt] = abreviados[txt] || []).push(Math.abs(v));
+    return signo + txt;
   }
   function plano(v) {
     var s = numero(v, 2, false);
@@ -396,13 +419,73 @@
   if (oscuroSistema && oscuroSistema.addEventListener) oscuroSistema.addEventListener("change", aplicarTema);
 
   var avisoT = null;
-  function aviso(texto) {
+  function aviso(texto, ms) {
     var cont = document.getElementById("aviso");
     cont.innerHTML = '<div>' + esc(texto) + "</div>";
     var d = cont.firstChild;
     requestAnimationFrame(function () { d.classList.add("ver"); });
     clearTimeout(avisoT);
-    avisoT = setTimeout(function () { d.classList.remove("ver"); }, 2800);
+    avisoT = setTimeout(function () { d.classList.remove("ver"); }, ms || 2800);
+  }
+
+  // ---------- Montos abreviados: botón de info ----------
+  // Donde aparezca un monto abreviado (MM, billones, trillones) va un ⓘ chico al lado; al tocarlo muestra el monto
+  // real, con todos sus dígitos y centavos (pedido del usuario, 10/12/2026). Se hace sobre lo que ya está en pantalla,
+  // así plata() sigue siendo texto y sirve igual para avisos, el informe para compartir y las etiquetas: plata() anota
+  // el monto real de cada abreviado y acá se le pasa a su ⓘ (data-v).
+  var RE_ABREV = /(US\$ |\$)(\d[\d.]*(?:,\d+)?) (MM|billones|billón|trillones|trillón)(?![A-Za-zÁÉÍÓÚáéíóúñ])/;
+  var ESCALA = { "MM": 1e9, "billón": 1e12, "billones": 1e12, "trillón": 1e18, "trillones": 1e18 };
+  /** El monto real de un abreviado. Si el mismo texto vino de montos distintos, se toman en el orden en que se armaron. */
+  function montoReal(clave) {
+    var l = abreviados[clave];
+    if (!l || !l.length) return null;
+    var igual = l.every(function (x) { return x === l[0]; });
+    return igual ? l[0] : l.shift();
+  }
+  function marcarAbreviados(raiz) {
+    if (!raiz || !document.createTreeWalker) return;
+    var w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        var p = n.parentNode;
+        if (!p || !RE_ABREV.test(n.nodeValue)) return NodeFilter.FILTER_REJECT;
+        if (p.closest && p.closest(".abrev, #aviso, script, style, textarea, option, svg, title")) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var nodos = [];
+    while (w.nextNode()) nodos.push(w.currentNode);
+    nodos.forEach(function (n) {
+      var m, resto = n;
+      while (resto && (m = RE_ABREV.exec(resto.nodeValue))) {
+        var real = montoReal(m[1] + m[2] + " " + m[3]);
+        // Si no se encuentra (no debería), se reconstruye desde lo que se ve: queda aproximado.
+        if (real == null) real = -(parseFloat(m[2].replace(/\./g, "").replace(",", ".")) * ESCALA[m[3]]);
+        var antes = resto.nodeValue.charAt(m.index - 1);
+        var despues = resto.splitText(m.index + m[1].length + m[2].length + 1);
+        resto = despues.splitText(m[3].length);
+        var b = document.createElement("span");
+        b.className = "abrev";
+        b.setAttribute("role", "button");
+        b.setAttribute("tabindex", "0");
+        // data-v negativo = aproximado. El signo que se ve (+/-) va aparte.
+        b.setAttribute("data-v", String(real));
+        b.setAttribute("data-m", m[1] === "US$ " ? "USD" : "ARS");
+        b.setAttribute("data-s", antes === "-" || antes === "+" ? antes : "");
+        b.setAttribute("aria-label", m[3] + ". Ver el monto exacto");
+        b.innerHTML = esc(m[3]) + '<span class="i" aria-hidden="true">i</span>';
+        despues.parentNode.replaceChild(b, despues);
+      }
+    });
+  }
+  function explicarAbreviado(e) {
+    var t = e.target && e.target.closest ? e.target.closest(".abrev") : null;
+    if (!t) return;
+    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    // Que no abra lo que está debajo (por ejemplo, el detalle de un movimiento).
+    e.preventDefault();
+    e.stopPropagation();
+    var v = +t.getAttribute("data-v"), aprox = v < 0;
+    aviso((aprox ? "Aproximadamente " : "Monto exacto: ") + t.getAttribute("data-s") + (t.getAttribute("data-m") === "USD" ? "US$ " : "$") + numero(Math.abs(v), aprox ? 0 : 2, true), 4500);
   }
 
   // ---------- Hojas (paneles que suben) ----------
@@ -680,8 +763,24 @@
     return s;
   }
 
+  /**
+   * Lo invertido en el mes (neto), para "Este mes" en Todas las cuentas: lo que pasó a Inversiones (compras de dólares
+   * mandadas ahí, ventas con los pesos ahí y aportes) menos lo que salió (ventas desde Inversiones a una cuenta y retiros).
+   * En $ cuenta los pesos de cada operación; en US$, sus dólares. Los aportes y retiros (en pesos) se convierten al dólar de hoy.
+   */
+  function invertidoMes(mes, moneda) {
+    var s = 0;
+    (data.exchanges || []).forEach(function (x) {
+      if (mesDe(x.date) !== mes) return;
+      var entra = x.toId === INV && x.fromId !== INV, sale = x.fromId === INV && x.toId !== INV;
+      if (entra || sale) s += (entra ? 1 : -1) * (moneda === "USD" ? x.usd : x.pesos);
+    });
+    (data.investments || []).forEach(function (f) { if (mesDe(f.date) === mes) s += (f.kind === "APORTE" ? 1 : -1) * convertir(f.amount, "ARS", moneda); });
+    return s;
+  }
+
   function textoDolar() {
-    var t = "dólar " + (data.usdAuto ? nombreDolarMin(data.usdAuto) + " " : "") + "$" + numero(data.usdRate, 2, true);
+    var t = "dólar " + (data.usdAuto ? nombreDolarMin(data.usdAuto) + " " : "") + "$" + montoTexto(data.usdRate);
     return t;
   }
 
@@ -700,7 +799,7 @@
     var mon = monedaPanel();
     var total = mon === "USD" ? dolares + pesos / data.usdRate : pesos + dolares * data.usdRate;
     var mes = mesActual();
-    var ing = totalMesEn("INCOME", mes, mon), gas = totalMesEn("EXPENSE", mes, mon);
+    var ing = totalMesEn("INCOME", mes, mon), gas = totalMesEn("EXPENSE", mes, mon), inv = act.cuenta === "TODO" ? invertidoMes(mes, mon) : 0;
     var pct = ing > 0 ? Math.min(100, gas / ing * 100) : (gas > 0 ? 100 : 0);
     var hayMes = data.transactions.some(function (t) { return mesDe(t.date) === mes && enFiltro(t); });
     // Fecha y saludo a la izquierda; ayuda y cuenta actual arriba a la derecha, en la misma fila. Para que el nombre
@@ -728,11 +827,14 @@
       '<button data-acc="transferir"><span class="c">' + ICON.transferir + "</span>Transferir</button></div></div>" +
       '<button class="masAcciones" data-acc="importarExtracto">' + ICON.importar + "<span>Cargar el resumen del banco (PDF)</span></button>";
     h += '<div class="tarjeta" style="margin-top:14px"><div class="entre"><b style="font-size:17px">Este mes</b><span class="chico">' + mesNombre(mes).split(" ")[0] + "</span></div>" +
-      '<div class="dos" style="margin-top:12px"><div class="fila"><span class="icono fondo-ingreso">' + ICON.ingreso + '</span><div><div class="chico">Ingresos</div><b>' + plata(ing, mon) + "</b></div></div>" +
-      '<div class="fila"><span class="icono fondo-gasto">' + ICON.gasto + '</span><div><div class="chico">Gastos</div><b>' + plata(gas, mon) + "</b></div></div></div>" +
+      // Con "Invertido" van los tres en una fila (.tres: ícono arriba, más angosto).
+      '<div class="dos' + (Math.abs(inv) >= 0.005 ? " tres" : "") + '" style="margin-top:12px"><div class="fila"><span class="icono fondo-ingreso">' + ICON.ingreso + '</span><div><div class="chico">Ingresos</div><b>' + plata(ing, mon) + "</b></div></div>" +
+      '<div class="fila"><span class="icono fondo-gasto">' + ICON.gasto + '</span><div><div class="chico">Gastos</div><b>' + plata(gas, mon) + "</b></div></div>" +
+      // En Todas las cuentas, lo que pasó a Inversiones este mes (tercera columna).
+      (Math.abs(inv) >= 0.005 ? '<div class="fila"><span class="icono" style="background:var(--pcont);color:var(--primary)">' + ICON.inversiones + '</span><div><div class="chico">Invertido</div><b>' + plata(inv, mon) + "</b></div></div>" : "") + "</div>" +
       (hayMes ? '<div class="barra"><div style="width:' + pct.toFixed(1) + '%"></div></div><div class="entre chico"><span>' +
         (ing > 0 ? "Gastaste el " + numero(gas / ing * 100, 0, false) + "% de tus ingresos" : "Sin ingresos este mes") + '</span><b class="' + (ing - gas >= 0 ? "ingreso" : "gasto") + '">' + plata(ing - gas, mon, true) + "</b></div>"
-        : '<div class="chico" style="margin-top:12px">Todavía no hay movimientos este mes.</div>') + "</div>";
+        : Math.abs(inv) >= 0.005 ? "" : '<div class="chico" style="margin-top:12px">Todavía no hay movimientos este mes.</div>') + "</div>";
     var ult = mezclar(data.transactions.filter(enFiltro).slice(0, 6), (data.exchanges || []).filter(function (x) { return cuentaEnFiltro(x.fromId) || cuentaEnFiltro(x.toId); }).slice(0, 6)).slice(0, 6);
     h += '<div class="entre"><h2>Últimos movimientos</h2>' + (ult.length ? '<button class="link" data-acc="tab" data-tab="actividad">Ver todos</button>' : "") + "</div>";
     h += '<div class="lista">' + (ult.length ? ult.map(function (e) { return fila(e, true); }).join("") : '<div class="vacio">Todavía no cargaste movimientos.<br>Tocá <b>Gasto</b>, <b>Ingreso</b> o <b>Importar</b> para empezar.</div>') + "</div>";
@@ -850,9 +952,9 @@
     lista.forEach(function (x) { if (x.type === "COMPRA") { comprados += x.usd; pagado += x.pesos; } else { vendidos += x.usd; cobrado += x.pesos; } });
     var h = segTipo();
     h += '<div class="dos" style="margin-top:12px"><div class="tarjeta kpi"><div class="chico">Compraste</div><div class="valor ingreso">' + plata(comprados, "USD") + '</div><div class="muy-chico">' +
-      (comprados ? "pagaste " + plata(pagado) + " · promedio $" + numero(pagado / comprados, 2, true) : "—") + "</div></div>" +
+      (comprados ? "pagaste " + plata(pagado) + " · promedio $" + montoTexto(pagado / comprados) : "—") + "</div></div>" +
       '<div class="tarjeta kpi"><div class="chico">Vendiste</div><div class="valor gasto">' + plata(vendidos, "USD") + '</div><div class="muy-chico">' +
-      (vendidos ? "cobraste " + plata(cobrado) + " · promedio $" + numero(cobrado / vendidos, 2, true) : "—") + "</div></div></div>";
+      (vendidos ? "cobraste " + plata(cobrado) + " · promedio $" + montoTexto(cobrado / vendidos) : "—") + "</div></div></div>";
     h += '<div class="lista" style="margin-top:14px">' + (lista.length ? lista.map(filaCambio).join("") : '<div class="vacio">No compraste ni vendiste dólares en ' + mesNombre(act.mes).toLowerCase() + ".</div>") + "</div>";
     h += '<button class="fab" data-acc="divisas">' + ICON.divisas + "Comprar o vender</button>";
     return h;
@@ -1007,9 +1109,9 @@
     var gana = gan >= 0;
     h += '<div class="entre"><b>Tus dólares</b><span class="etiqueta" style="' + (gana ? "background:rgba(21,128,61,.14);color:var(--income)" : "background:rgba(220,38,38,.14);color:var(--expense)") + '">' + (Math.abs(gan) < 1 ? "Sin cambios" : gana ? "Estás ganando" : "Estás perdiendo") + "</span></div>" +
       '<div class="kpi"><div class="valor">' + plata(d.dolares, "USD") + "</div></div>" +
-      '<div class="clave"><span>Pagaste en promedio</span><span>$' + numero(d.costo / d.dolares, 2, true) + " por dólar</span></div>" +
+      '<div class="clave"><span>Pagaste en promedio</span><span>$' + montoTexto(d.costo / d.dolares) + " por dólar</span></div>" +
       '<div class="clave"><span>Te costaron</span><span>' + plata(d.costo) + "</span></div>" +
-      '<div class="clave"><span>Hoy valen (dólar ' + nombreDolarMin(casa) + " $" + numero(data.usdRate, 2, true) + ")</span><span>" + plata(valor) + "</span></div>" +
+      '<div class="clave"><span>Hoy valen (dólar ' + nombreDolarMin(casa) + " $" + montoTexto(data.usdRate) + ")</span><span>" + plata(valor) + "</span></div>" +
       '<div class="clave"><span>' + (gana ? "Ganancia" : "Pérdida") + '</span><span class="' + (gana ? "ingreso" : "gasto") + '">' + plata(gan, "ARS", true) + " (" + (pct >= 0 ? "+" : "") + numero(pct, 1, false) + "%)</span></div>" +
       '<div class="chico" style="margin-top:12px">Lo que pagaste y lo que valen, mes a mes</div><div id="graficoDolares" class="chico" style="margin-top:6px">Cargando el gráfico…</div></div>';
     setTimeout(function () { dibujarGraficoDolares(casa); }, 0);
@@ -1066,7 +1168,7 @@
       cont.innerHTML = '<div class="clave muy-chico"><span>Tipo</span><span>Compra · Venta</span></div>' + orden.map(function (casa) {
         var x = lista.filter(function (y) { return y.casa === casa; })[0];
         if (!x) return "";
-        return '<div class="clave"><span>' + nombreDolar(casa) + (data.usdAuto === casa ? " ✓" : "") + "</span><span>" + (x.compra ? "$" + numero(x.compra, 2, true) : "—") + " · $" + numero(x.venta, 2, true) + "</span></div>";
+        return '<div class="clave"><span>' + nombreDolar(casa) + (data.usdAuto === casa ? " ✓" : "") + "</span><span>" + (x.compra ? "$" + montoTexto(x.compra) : "—") + " · $" + montoTexto(x.venta) + "</span></div>";
       }).join("");
     }).catch(function () {
       var cont = document.getElementById("cotizHoy");
@@ -1088,7 +1190,7 @@
       '<div class="chips">' + DOLARES.map(function (o) {
         return '<button class="chip' + ((data.usdAuto || "") === o[0] ? " sel" : "") + '" data-acc="dolarTipo" data-casa="' + o[0] + '">' + o[1] + "</button>";
       }).join("") + "</div>" +
-      (data.usdAuto ? '<div class="clave" style="margin-top:12px"><span>Dólar ' + nombreDolarMin(data.usdAuto) + '</span><span>$' + numero(data.usdRate, 2, true) + "</span></div>" +
+      (data.usdAuto ? '<div class="clave" style="margin-top:12px"><span>Dólar ' + nombreDolarMin(data.usdAuto) + '</span><span>$' + montoTexto(data.usdRate) + "</span></div>" +
         '<div class="muy-chico">' + (data.usdUpdated ? "Actualizado " + fechaLarga(data.usdUpdated.slice(0, 10)) + " " + new Date(data.usdUpdated).toTimeString().slice(0, 5) : "Todavía no se actualizó") + "</div>" +
         '<button class="btn suave" data-acc="dolarAhora">Actualizar ahora</button>'
         : '<label class="campo"><span>Pesos por dólar</span><input id="usd" inputmode="decimal" value="' + esc(plano(data.usdRate)) + '"></label><button class="btn" data-acc="guardarUsd">Guardar cotización</button>') +
@@ -1457,8 +1559,8 @@
       h += '<div class="entre" style="align-items:flex-start"><div class="kpi"><div class="chico">Tenés</div><div class="valor">' + plata(dv.dolares, "USD") + "</div></div>" +
         (tiene ? '<div class="kpi" style="text-align:right"><div class="chico">Hoy valen</div><div class="valor">' + plata(valor) + '</div><div class="muy-chico ' + (gan >= 0 ? "ingreso" : "gasto") + '">' + plata(gan, "ARS", true) + "</div></div>" : "") + "</div>" +
         '<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:6px">' +
-        (tiene ? '<div class="clave"><span>Te costaron</span><span>' + plata(dv.costo) + " · $" + numero(dv.costo / dv.dolares, 2, true) + " c/u</span></div>" +
-          '<div class="clave"><span>Dólar de hoy</span><span>' + nombreDolar(data.usdAuto || "") + " $" + numero(data.usdRate, 2, true) + "</span></div>" : "") +
+        (tiene ? '<div class="clave"><span>Te costaron</span><span>' + plata(dv.costo) + " · $" + montoTexto(dv.costo / dv.dolares) + " c/u</span></div>" +
+          '<div class="clave"><span>Dólar de hoy</span><span>' + nombreDolar(data.usdAuto || "") + " $" + montoTexto(data.usdRate) + "</span></div>" : "") +
         '<div class="clave"><span>Pesos para invertir</span><span>' + plata(dv.pesos) + "</span></div>" +
         (dv.ventas ? '<div class="clave"><span>Lo que dejaron tus ventas</span><span class="' + (dv.ganancia >= 0 ? "ingreso" : "gasto") + '">' + plata(dv.ganancia, "ARS", true) + "</span></div>" : "") + "</div>";
     }
@@ -1715,7 +1817,7 @@
     function mostrarCotiz(hoja) {
       var c = hoja.querySelector("#hCotiz");
       if (c) c.textContent = st.cotizEstado === "buscando" ? "Buscando la cotización…" : st.cotizEstado === "error" ? "No se pudo traer la cotización (sin conexión). Elegí Manual y cargala a mano." :
-        st.cotiz ? "Dólar " + nombreDolarMin(st.casa) + ": $" + numero(st.cotiz, 2, true) + (st.cotizFecha && st.cotizFecha !== st.fecha ? " (del " + fechaLarga(st.cotizFecha) + ", último día hábil)" : "") : "";
+        st.cotiz ? "Dólar " + nombreDolarMin(st.casa) + ": $" + montoTexto(st.cotiz) + (st.cotizFecha && st.cotizFecha !== st.fecha ? " (del " + fechaLarga(st.cotizFecha) + ", último día hábil)" : "") : "";
       var e = hoja.querySelector("#hEquiv"), v = leerMonto(st.monto), k = cotizActual(), a = cuenta(st.cuenta);
       if (!e) return;
       if (!(v > 0) || !(k > 0)) { e.textContent = ""; return; }
@@ -1908,7 +2010,7 @@
       '<div style="font-weight:600;margin-top:10px">' + esc(t.name) + '</div><div style="font-size:34px;font-weight:800;letter-spacing:-1px" class="' + (gasto ? "" : "ingreso") + '">' + plata(gasto ? -t.amount : t.amount, mon, !gasto) + "</div></div>";
     h += '<div style="margin-top:14px"><div class="clave"><span>Tipo</span><span>' + (gasto ? "Gasto" : "Ingreso") + '</span></div><div class="clave"><span>Categoría</span><span>' + esc(t.category) + "</span></div>" +
       '<div class="clave"><span>Cuenta</span><span>' + esc(a ? a.name : "—") + '</span></div><div class="clave"><span>Fecha</span><span>' + fechaLarga(t.date) + "</span></div>" +
-      (mon === "USD" || (a && !esMixta(a) && a.currency !== mon) ? '<div class="clave"><span>Cotización</span><span>' + (t.rateSource && t.rateSource !== "manual" ? "Dólar " + nombreDolarMin(t.rateSource) + " " : "") + "$" + numero(cotizTx(t), 2, true) + "</span></div>" +
+      (mon === "USD" || (a && !esMixta(a) && a.currency !== mon) ? '<div class="clave"><span>Cotización</span><span>' + (t.rateSource && t.rateSource !== "manual" ? "Dólar " + nombreDolarMin(t.rateSource) + " " : "") + "$" + montoTexto(cotizTx(t)) + "</span></div>" +
         '<div class="clave"><span>En pesos</span><span>' + plata(montoPesos(t)) + "</span></div>" : "") +
       (t.comment ? '<div class="clave"><span>Comentario</span><span>' + esc(t.comment) + "</span></div>" : "") + "</div>";
     if (t.items && t.items.length) {
@@ -1979,7 +2081,7 @@
     function cotiz() { return st.casa ? st.cotiz : leerMonto(st.cotizManual); }
     function mostrar() {
       var c = hoja().querySelector("#tCotiz");
-      if (c) c.textContent = st.estado === "buscando" ? "Buscando la cotización…" : st.estado === "error" ? "Sin conexión: elegí Manual." : st.cotiz ? "Dólar " + nombreDolarMin(st.casa) + " de hoy: $" + numero(st.cotiz, 2, true) : "";
+      if (c) c.textContent = st.estado === "buscando" ? "Buscando la cotización…" : st.estado === "error" ? "Sin conexión: elegí Manual." : st.cotiz ? "Dólar " + nombreDolarMin(st.casa) + " de hoy: $" + montoTexto(st.cotiz) : "";
       var v = leerMonto(hoja().querySelector("#tMonto").value), k = cotiz(), conv = hoja().querySelector("#tConv");
       if (!(v > 0)) { conv.textContent = ""; return; }
       if (st.monDe === st.monA) { conv.textContent = "Llegan " + plata(v, st.monA) + " a " + cuenta(st.a).name; return; }
@@ -2175,7 +2277,7 @@
     function mostrar() {
       var hj = hojaAbierta, c = hj.querySelector("#zCotiz");
       if (c) c.textContent = st.estado === "buscando" ? "Buscando la cotización…" : st.estado === "error" ? "Sin conexión: escribí el TC a mano." :
-        st.cotiz ? "Dólar " + nombreDolarMin(st.casa) + ": $" + numero(st.cotiz, 2, true) + (st.cotizFecha && st.cotizFecha !== st.fecha ? " (del " + fechaLarga(st.cotizFecha) + ")" : "") +
+        st.cotiz ? "Dólar " + nombreDolarMin(st.casa) + ": $" + montoTexto(st.cotiz) + (st.cotizFecha && st.cotizFecha !== st.fecha ? " (del " + fechaLarga(st.cotizFecha) + ")" : "") +
           (st.tocado && Math.abs((cotiz() || 0) - st.cotiz) > 0.004 ? " · usás el tuyo" : "") : "";
       // Si no lo cambió a mano, el campo muestra la cotización buscada.
       var campo = hj.querySelector("#zTc");
@@ -2192,7 +2294,7 @@
         // Al vender dólares de Inversiones, contra lo que costaron (costo promedio).
         (!compra && st.de === INV && inv.dolares > 0 ? (function () {
           var prom = inv.costo / inv.dolares, gan = pesos - Math.min(v, inv.dolares) * prom;
-          return '<div class="clave"><span>Contra lo que pagaste ($' + numero(prom, 2, true) + ")</span><span class=\"" + (gan >= 0 ? "ingreso" : "gasto") + '">' + plata(gan, "ARS", true) + "</span></div>";
+          return '<div class="clave"><span>Contra lo que pagaste ($' + montoTexto(prom) + ")</span><span class=\"" + (gan >= 0 ? "ingreso" : "gasto") + '">' + plata(gan, "ARS", true) + "</span></div>";
         })() : "") +
         '<div class="muy-chico" style="' + (falta ? "color:var(--expense);font-weight:700" : "") + '">' + (falta ? "No alcanza: " : "Disponible: ") + plata(Math.max(0, disponible), compra ? "ARS" : "USD") + " en " + esc(nombreLado(st.de)) + "</div>";
       var ok = hojaAbierta.querySelector("#zOk");
@@ -2250,7 +2352,7 @@
         data.exchanges.sort(function (p, q) { return p.date < q.date ? 1 : p.date > q.date ? -1 : 0; });
         cambiar(x, 1);
         guardar(); cerrarHoja(); render();
-        aviso((compra ? "Compraste " : "Vendiste ") + plata(x.usd, "USD") + " a $" + numero(x.rate, 2, true) + (a === INV ? (compra ? ": quedaron en Inversiones." : ": los pesos quedaron en Inversiones.") : "."));
+        aviso((compra ? "Compraste " : "Vendiste ") + plata(x.usd, "USD") + " a $" + montoTexto(x.rate) + (a === INV ? (compra ? ": quedaron en Inversiones." : ": los pesos quedaron en Inversiones.") : "."));
       };
     }
     abrirHoja("");
@@ -2260,7 +2362,7 @@
   function filaCambio(x, mostrarFecha) {
     var compra = x.type === "COMPRA";
     return '<button class="mov" data-acc="cambio" data-id="' + esc(x.id) + '"><span class="icono" style="background:var(--pcont);color:var(--primary)">' + ICON.divisas + "</span>" +
-      '<span class="txt"><div class="nom">' + (compra ? "Compra de dólares" : "Venta de dólares") + '</div><div class="sub">' + esc(nombreLado(x.fromId)) + " → " + esc(nombreLado(x.toId)) + " · $" + numero(x.rate, 2, true) + "</div></span>" +
+      '<span class="txt"><div class="nom">' + (compra ? "Compra de dólares" : "Venta de dólares") + '</div><div class="sub">' + esc(nombreLado(x.fromId)) + " → " + esc(nombreLado(x.toId)) + " · $" + montoTexto(x.rate) + "</div></span>" +
       '<span class="der"><div class="m ' + (compra ? "ingreso" : "gasto") + '">' + plata(compra ? x.usd : -x.usd, "USD", compra) + '</div><div class="muy-chico">' + plata(compra ? -x.pesos : x.pesos, "ARS", !compra) + (mostrarFecha ? " · " + fechaCorta(x.date) : "") + "</div></span></button>";
   }
 
@@ -2297,7 +2399,7 @@
     var compra = x.type === "COMPRA", gan = divisasInversion().resultado[x.id];
     var h = "<h3>" + (compra ? "Compra de dólares" : "Venta de dólares") + '</h3><div class="detalle">' +
       '<div class="clave"><span>Dólares</span><span>' + plata(x.usd, "USD") + "</span></div>" +
-      '<div class="clave"><span>TC</span><span>' + (x.rateSource && x.rateSource !== "manual" ? "Dólar " + nombreDolarMin(x.rateSource) + " " : "") + "$" + numero(x.rate, 2, true) + "</span></div>" +
+      '<div class="clave"><span>TC</span><span>' + (x.rateSource && x.rateSource !== "manual" ? "Dólar " + nombreDolarMin(x.rateSource) + " " : "") + "$" + montoTexto(x.rate) + "</span></div>" +
       '<div class="clave"><span>Pesos</span><span>' + plata(x.pesos) + "</span></div>" +
       '<div class="clave"><span>' + (compra ? "Pagaste con" : "Salieron de") + "</span><span>" + esc(nombreLado(x.fromId)) + "</span></div>" +
       '<div class="clave"><span>' + (compra ? "Los dólares fueron a" : "Los pesos fueron a") + "</span><span>" + esc(nombreLado(x.toId)) + "</span></div>" +
@@ -2516,7 +2618,7 @@
         data.usdUpdated = new Date().toISOString();
         guardar();
         if (!hojaAbierta) render();
-        if (forzar) aviso("Dólar " + nombreDolarMin(data.usdAuto) + " actualizado: $" + numero(v, 2, true));
+        if (forzar) aviso("Dólar " + nombreDolarMin(data.usdAuto) + " actualizado: $" + montoTexto(v));
       })
       .catch(function () { if (forzar) aviso("No se pudo actualizar el dólar. Revisá la conexión."); })
       .then(function () { dolarPedido = null; });
@@ -3167,6 +3269,23 @@
     if (!hojaAbierta) render();
     actualizarDolar(false);
   });
+
+  document.addEventListener("click", explicarAbreviado, true);
+  document.addEventListener("keydown", explicarAbreviado, true);
+  if (window.MutationObserver) {
+    new MutationObserver(function (cambios) {
+      cambios.forEach(function (c) {
+        if (c.type === "characterData") marcarAbreviados(c.target.parentNode);
+        else for (var i = 0; i < c.addedNodes.length; i++) {
+          var n = c.addedNodes[i];
+          if (n.nodeType === 1 && !n.classList.contains("abrev")) marcarAbreviados(n);
+          else if (n.nodeType === 3 && n.parentNode) marcarAbreviados(n.parentNode);
+        }
+      });
+      // Lo anotado ya se usó; lo que quedó (textos que no van a pantalla) se descarta.
+      abreviados = {};
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
 
   data = cargar();
   if (migrado) guardar();
