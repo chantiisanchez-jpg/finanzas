@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "10/12 23:58";
+  var VERSION = "11/12 00:04";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -1624,7 +1624,8 @@
   }
 
   function vistaInversiones() {
-    var r = analizarCartera(), lista = data.investments || [];
+    // Los aportes y retiros en dólares se ven en Divisas (pedido del usuario), no en esta lista.
+    var r = analizarCartera(), lista = (data.investments || []).filter(function (f) { return f.currency !== "USD"; });
     var h = '<h1>Inversiones</h1><div class="chico" style="margin:-8px 0 14px">Rendimiento real de tu cartera</div>';
     h += '<button class="hero" data-acc="invValor" style="display:block;width:100%;text-align:left;color:var(--on-hero)"><div class="entre"><span style="opacity:.85">Valor actual de la cartera</span><span style="opacity:.8">✎</span></div>' +
       '<div class="monto">' + plata(data.portfolioValue || 0) + '</div><div style="opacity:.7;font-size:12px">' +
@@ -1679,9 +1680,24 @@
     }
     h += '<div class="dos" style="gap:8px;margin-top:12px"><button class="btn suave" data-acc="invComprar">Comprar</button>' +
       '<button class="btn suave" data-acc="invVender"' + (tiene ? "" : " disabled") + ">Vender</button></div></div>";
-    var ops = (data.exchanges || []).filter(function (x) { return x.fromId === INV || x.toId === INV; });
-    if (ops.length) h += '<div class="lista" style="margin-top:12px">' + ops.map(function (x) { return filaCambio(x, true); }).join("") + "</div>";
+    // Compras y ventas con Inversiones, y los aportes y retiros en dólares (pedido del usuario: van directo a Divisas,
+    // marcados como aporte o retiro para notar la diferencia con una compra), de lo más nuevo a lo más viejo.
+    var ops = (data.exchanges || []).filter(function (x) { return x.fromId === INV || x.toId === INV; })
+      .concat((data.investments || []).filter(function (f) { return f.currency === "USD"; }))
+      .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : momento(b.id) - momento(a.id); });
+    if (ops.length) h += '<div class="lista" style="margin-top:12px">' + ops.map(function (x) { return x.kind ? filaAporteUsd(x) : filaCambio(x, true); }).join("") + "</div>";
     return h;
+  }
+
+  /** Fila de un aporte o retiro en dólares, en la lista de Divisas: como una compra, pero con su nombre y el ícono de aporte. */
+  function filaAporteUsd(f) {
+    var aporte = f.kind === "APORTE", c = f.accountId ? cuenta(f.accountId) : null, nom = c ? c.name : "Cuenta";
+    // Mismo ícono que en "Aportes y retiros" (la inicial de la categoría), para notar que es un aporte y no una compra.
+    var col = COLOR_INVERSION[f.category] || "#8B95A1";
+    return '<button class="mov" data-acc="invDetalle" data-id="' + esc(f.id) + '"><span class="icono" style="background:' + col + "22;color:" + col + ';font-weight:800">' + esc(f.category.charAt(0)) + "</span>" +
+      '<span class="txt"><div class="nom">' + (aporte ? "Aporte de dólares" : "Retiro de dólares") + '</div><div class="sub">' + esc(f.category) + " · " +
+      (aporte ? esc(nom) + " → Inversiones" : "Inversiones → " + esc(nom)) + (f.rate ? " · $" + montoTexto(f.rate) : "") + "</div></span>" +
+      '<span class="der"><div class="m">' + (aporte ? "+" : "−") + plata(f.amount, "USD") + '</div><div class="muy-chico">' + fechaCorta(f.date) + "</div></span></button>";
   }
 
   /**
