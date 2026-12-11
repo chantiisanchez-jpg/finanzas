@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 20:19";
+  var VERSION = "11/12 20:24";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -911,6 +911,8 @@
     // Mes de la tarjeta "Este mes": se puede mover con ‹ › (pedido del usuario, 11/12/2026); arranca en el actual.
     if (!act.mesInicio || act.mesInicio > mesActual()) act.mesInicio = mesActual();
     var mes = act.mesInicio, esteMes = mes === mesActual();
+    // En Todas las cuentas, Invertido (aportes menos retiros del mes) se ve siempre, aunque sea $0 (pedido del usuario).
+    var verInv = act.cuenta === "TODO";
     var ing = totalMesEn("INCOME", mes, mon), gas = totalMesEn("EXPENSE", mes, mon), inv = act.cuenta === "TODO" ? invertidoMes(mes, mon) : 0;
     var pct = ing > 0 ? Math.min(100, gas / ing * 100) : (gas > 0 ? 100 : 0);
     var hayMes = data.transactions.some(function (t) { return mesDe(t.date) === mes && enFiltro(t); });
@@ -942,14 +944,14 @@
     h += '<div class="tarjeta" style="margin-top:14px"><div class="entre"><b style="font-size:17px">' + (esteMes ? "Este mes" : "Mes") + "</b>" +
       '<span class="mesChico"><button data-acc="inicioMes" data-n="-1" aria-label="Mes anterior">‹</button><span>' + nomMes + '</span><button data-acc="inicioMes" data-n="1" aria-label="Mes siguiente"' + (esteMes ? " disabled" : "") + ">›</button></span></div>" +
       // Con "Invertido" van los tres en una fila (.tres: ícono arriba, más angosto).
-      '<div class="dos' + (Math.abs(inv) >= 0.005 ? " tres" : "") + '" style="margin-top:12px">' +
+      '<div class="dos' + (verInv ? " tres" : "") + '" style="margin-top:12px">' +
       // Cada uno lleva a su lugar (pedido del usuario): Ingresos y Gastos a Actividad con ese tipo, Invertido a Inversiones.
       '<button class="fila" data-acc="irTipo" data-tipo="INCOME"><span class="icono fondo-ingreso">' + ICON.ingreso + '</span><div><div class="chico">Ingresos</div><b>' + plata(ing, mon) + "</b></div></button>" +
       '<button class="fila" data-acc="irTipo" data-tipo="EXPENSE"><span class="icono fondo-gasto">' + ICON.gasto + '</span><div><div class="chico">Gastos</div><b>' + plata(gas, mon) + "</b></div></button>" +
       // En Todas las cuentas, lo que pasó a Inversiones este mes (tercera columna).
-      (Math.abs(inv) >= 0.005 ? '<button class="fila" data-acc="tab" data-tab="inversiones"><span class="icono" style="background:var(--pcont);color:var(--primary)">' + ICON.inversiones + '</span><div><div class="chico">Invertido</div><b>' + plata(inv, mon) + "</b></div></button>" : "") + "</div>" +
+      (verInv ? '<button class="fila" data-acc="tab" data-tab="inversiones"><span class="icono" style="background:var(--pcont);color:var(--primary)">' + ICON.inversiones + '</span><div><div class="chico">Invertido</div><b>' + plata(inv, mon) + "</b></div></button>" : "") + "</div>" +
       (hayMes ? '<div class="barra"><div style="width:' + pct.toFixed(1) + '%"></div></div><div class="entre chico"><span>' +
-        (ing > 0 ? "Gastaste el " + numero(gas / ing * 100, 0, false) + "% de tus ingresos" : "Sin ingresos este mes") + '</span><b class="' + (ing - gas >= 0 ? "ingreso" : "gasto") + '">' + plata(ing - gas, mon, true) + "</b></div>"
+        (ing > 0 ? "Gastaste el " + numero(gas / ing * 100, 0, false) + "% de tus ingresos" : esteMes ? "Sin ingresos este mes" : "Sin ingresos en " + mesNombre(mes).toLowerCase()) + '</span><b class="' + (ing - gas >= 0 ? "ingreso" : "gasto") + '">' + plata(ing - gas, mon, true) + "</b></div>"
         : Math.abs(inv) >= 0.005 ? "" : '<div class="chico" style="margin-top:12px">' + (esteMes ? "Todavía no hay movimientos este mes." : "No hay movimientos en " + mesNombre(mes).toLowerCase() + ".") + "</div>") + "</div>";
     var ult = mezclar(data.transactions.filter(enFiltro).slice(0, 6), (data.exchanges || []).filter(function (x) { return cuentaEnFiltro(x.fromId) || cuentaEnFiltro(x.toId); }).slice(0, 6)).slice(0, 6);
     h += '<div class="entre"><h2>Últimos movimientos</h2>' + (ult.length ? '<button class="link" data-acc="tab" data-tab="actividad">Ver todos</button>' : "") + "</div>";
