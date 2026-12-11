@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "10/12 23:31";
+  var VERSION = "10/12 23:35";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -420,10 +420,26 @@
   if (oscuroSistema && oscuroSistema.addEventListener) oscuroSistema.addEventListener("change", aplicarTema);
 
   var avisoT = null;
+  /**
+   * Con el teclado abierto, el aviso va justo arriba del teclado (si no, quedaba tapado). El teclado se mide con
+   * visualViewport: la parte de la pantalla que tapa es lo que falta abajo de lo visible.
+   */
+  function ubicarAviso() {
+    var cont = document.getElementById("aviso"), vv = window.visualViewport;
+    if (!cont || !vv) return;
+    var tapado = window.innerHeight - (vv.height + vv.offsetTop);
+    var escribiendo = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    cont.style.bottom = tapado > 60 ? Math.round(tapado + 12) + "px" : escribiendo && window.innerHeight < screen.height * 0.75 ? "12px" : "";
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", ubicarAviso);
+    window.visualViewport.addEventListener("scroll", ubicarAviso);
+  }
   function aviso(texto, ms, centrado) {
     var cont = document.getElementById("aviso");
     cont.innerHTML = "<div" + (centrado ? ' style="text-align:center"' : "") + ">" + esc(texto) + "</div>";
     var d = cont.firstChild;
+    ubicarAviso();
     requestAnimationFrame(function () { d.classList.add("ver"); });
     clearTimeout(avisoT);
     avisoT = setTimeout(function () { d.classList.remove("ver"); }, ms || 2800);
