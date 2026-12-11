@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "10/12 22:33";
+  var VERSION = "10/12 22:51";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -2153,8 +2153,7 @@
         (st.casa ? '<div class="muy-chico" id="zCotiz" style="margin-top:6px"></div>' : "") + "</div>";
       h += '<div class="chips" style="margin-top:12px"><button class="chip' + (st.fecha === hoy() ? " sel" : "") + '" data-z="fecha" data-v="' + hoy() + '">Hoy</button><button class="chip' + (st.fecha === sumarDias(hoy(), -1) ? " sel" : "") + '" data-z="fecha" data-v="' + sumarDias(hoy(), -1) + '">Ayer</button>' +
         '<label class="chip" style="position:relative">Otro día…<input id="zFecha" type="date" value="' + st.fecha + '" max="' + hoy() + '" style="position:absolute;inset:0;opacity:0;width:100%"></label></div>';
-      h += '<div class="detalle" id="zResumen" style="margin-top:12px"></div><div class="error" id="zError"></div><button class="btn" id="zOk">' + (viejo ? "Guardar cambios" : compra ? "Comprar dólares" : "Vender dólares") + "</button>" +
-        (viejo ? '<button class="btn peligro" data-z="borrar">Borrar operación</button>' : "");
+      h += '<div class="detalle" id="zResumen" style="margin-top:12px"></div><div class="error" id="zError"></div><button class="btn" id="zOk">' + (viejo ? "Guardar cambios" : compra ? "Comprar dólares" : "Vender dólares") + "</button>";
       hojaAbierta.innerHTML = '<div class="asa"></div>' + h;
       enganchar();
       if (st.casa) pedir(); else mostrar();
@@ -2197,7 +2196,6 @@
       var b = e.target.closest ? e.target.closest("[data-z]") : null;
       if (!b) return;
       var z = b.getAttribute("data-z"), v = b.getAttribute("data-v");
-      if (z === "borrar") { borrarCambio(viejo); return; }
       if (z === "tipo") { st.tipo = v; st.cotiz = null; if (st.casa) { st.tc = ""; st.tocado = false; } st.de = null; st.destino = null; pintar(); }
       else if (z === "destino") { st.destino = v; pintar(); }
       else if (z === "casa") { st.casa = v; st.cotiz = null; if (v) { st.tc = ""; st.tocado = false; } pintar(); }
@@ -2278,6 +2276,31 @@
 
   /** Borrar deshace solo lo que hizo esta operación, sobre los saldos de hoy: lo que pasó después queda como está
    *  (igual que borrar un gasto o un ingreso). Si eso deja una cuenta en negativo, se ve en negativo. */
+  /** Detalle de una compra o venta guardada (como el de un gasto): sus datos y los botones Editar y Borrar. */
+  function hojaCambio(id) {
+    var x = (data.exchanges || []).filter(function (y) { return y.id === id; })[0];
+    if (!x) return;
+    var compra = x.type === "COMPRA", gan = divisasInversion().resultado[x.id];
+    var h = "<h3>" + (compra ? "Compra de dólares" : "Venta de dólares") + '</h3><div class="detalle">' +
+      '<div class="clave"><span>Dólares</span><span>' + plata(x.usd, "USD") + "</span></div>" +
+      '<div class="clave"><span>TC</span><span>' + (x.rateSource && x.rateSource !== "manual" ? "Dólar " + nombreDolarMin(x.rateSource) + " " : "") + "$" + numero(x.rate, 2, true) + "</span></div>" +
+      '<div class="clave"><span>Pesos</span><span>' + plata(x.pesos) + "</span></div>" +
+      '<div class="clave"><span>' + (compra ? "Pagaste con" : "Salieron de") + "</span><span>" + esc(nombreLado(x.fromId)) + "</span></div>" +
+      '<div class="clave"><span>' + (compra ? "Los dólares fueron a" : "Los pesos fueron a") + "</span><span>" + esc(nombreLado(x.toId)) + "</span></div>" +
+      '<div class="clave"><span>Fecha</span><span>' + fechaLarga(x.date) + "</span></div>" +
+      (compra ? '<div class="clave"><span>Hoy valen</span><span>' + plata(x.usd * data.usdRate) + " (" + plata(x.usd * data.usdRate - x.pesos, "ARS", true) + ")</span></div>" :
+        gan != null ? '<div class="clave"><span>Contra lo que pagaste</span><span class="' + (gan >= 0 ? "ingreso" : "gasto") + '">' + plata(gan, "ARS", true) + "</span></div>" : "") + "</div>" +
+      '<div class="botones" style="grid-template-columns:1fr 1fr"><button class="btn suave" data-z="editar">Editar</button><button class="btn peligro" data-z="borrar">Borrar</button></div>';
+    abrirHoja(h, function (hoja) {
+      hoja.onclick = function (e) {
+        var b = e.target.closest ? e.target.closest("[data-z]") : null;
+        if (!b) return;
+        if (b.getAttribute("data-z") === "editar") hojaDivisas({ editar: x.id });
+        else borrarCambio(x);
+      };
+    });
+  }
+
   function borrarCambio(x) {
     var compra = x.type === "COMPRA";
     // Si lo que entró a Inversiones ya se usó en otra operación, primero hay que borrar esa.
@@ -3051,7 +3074,7 @@
     else if (acc === "transferir") hojaTransferir();
     else if (acc === "ayuda") hojaAyuda();
     else if (acc === "divisas") hojaDivisas();
-    else if (acc === "cambio") hojaDivisas({ editar: b.getAttribute("data-id") });
+    else if (acc === "cambio") hojaCambio(b.getAttribute("data-id"));
     else if (acc === "cuentas") hojaCuentas();
     else if (acc === "importarExtracto") hojaImportar();
     else if (acc === "moneda") { data.heroCurrency = b.getAttribute("data-m"); guardar(); render(); }
