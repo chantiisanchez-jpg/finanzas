@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "10/12 23:19";
+  var VERSION = "10/12 23:25";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -487,6 +487,66 @@
     var v = +t.getAttribute("data-v"), aprox = v < 0;
     aviso((aprox ? "Aproximadamente " : "Monto exacto: ") + t.getAttribute("data-s") + (t.getAttribute("data-m") === "USD" ? "US$ " : "$") + numero(Math.abs(v), aprox ? 0 : 2, true), 4500);
   }
+
+  // ---------- Montos mientras se escriben ----------
+  // En todo campo de monto (inputmode="decimal") se ponen los puntos de miles mientras se escribe, y en los montos
+  // grandes (.montoGrande) la letra se achica para que entre todo (pedido del usuario, 10/12/2026). La coma es el
+  // decimal: si se toca el punto del teclado, se escribe una coma. leerMonto() lee igual "1.234.567,89" y las cuentas.
+  function esCampoMonto(el) { return el && el.tagName === "INPUT" && el.getAttribute("inputmode") === "decimal"; }
+  /** Agrupa de a mil cada número del texto. pegado: los puntos pueden ser decimales ("1.5"), como los lee leerMonto. */
+  function conPuntos(v, pegado) {
+    return String(v).replace(/[\d.,]+/g, function (t) {
+      var coma = t.indexOf(","), ent, dec = null;
+      if (coma >= 0) { ent = t.slice(0, coma); dec = t.slice(coma + 1).replace(/[.,]/g, ""); }
+      else if (pegado && t.indexOf(".") >= 0 && !/^\d{1,3}(\.\d{3})+$/.test(t)) { var u = t.lastIndexOf("."); ent = t.slice(0, u); dec = t.slice(u + 1); }
+      else ent = t;
+      ent = ent.replace(/\./g, "");
+      ent = ent.replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      return ent + (dec != null ? "," + dec : "");
+    });
+  }
+  var medidor = null;
+  /** En los montos grandes, la letra se achica para que entre el número entero (de 42 px hasta 20 px). */
+  function ajustarLetra(el) {
+    if (!el.parentNode || !el.parentNode.classList || !el.parentNode.classList.contains("montoGrande")) return;
+    var cs = getComputedStyle(el), ancho = el.clientWidth - 8;
+    if (!medidor) medidor = document.createElement("canvas").getContext("2d");
+    medidor.font = cs.fontWeight + " 42px " + cs.fontFamily;
+    var w = medidor.measureText(el.value || el.placeholder || "").width * 1.02;
+    el.style.fontSize = ancho > 0 && w > ancho ? Math.max(20, Math.floor(42 * ancho / w)) + "px" : "";
+  }
+  function formatearCampo(el, pegado) {
+    var v = el.value, nuevo = conPuntos(v, pegado);
+    if (nuevo !== v) {
+      // El cursor queda después de la misma cantidad de caracteres que no son puntos.
+      var pos = el.selectionStart == null ? v.length : el.selectionStart, cuenta = v.slice(0, pos).replace(/\./g, "").length, i = 0;
+      while (i < nuevo.length && cuenta > 0) { if (nuevo.charAt(i) !== ".") cuenta--; i++; }
+      el.value = nuevo;
+      try { if (document.activeElement === el) el.setSelectionRange(i, i); } catch (e) {}
+    }
+    el._prev = el.value;
+    ajustarLetra(el);
+  }
+  // Se compara con el valor anterior (y no con beforeinput, que no todos los teclados mandan bien).
+  document.addEventListener("input", function (e) {
+    var el = e.target;
+    if (!esCampoMonto(el)) return;
+    var v = el.value, prev = el._prev == null ? v : el._prev, p = el.selectionStart;
+    if (p != null && v.length === prev.length + 1 && v.charAt(p - 1) === "." && v.slice(0, p - 1) + v.slice(p) === prev) {
+      // El punto del teclado es la coma decimal (si el número ya tiene coma, no hace nada).
+      var antes = v.slice(0, p - 1).match(/[\d.,]*$/)[0], despues = v.slice(p).match(/^[\d.,]*/)[0];
+      var con = (antes + despues).indexOf(",") >= 0;
+      el.value = v.slice(0, p - 1) + (con ? "" : ",") + v.slice(p);
+      el.setSelectionRange(con ? p - 1 : p, con ? p - 1 : p);
+    } else if (p != null && v.length === prev.length - 1 && prev.slice(0, p) + prev.slice(p + 1) === v && prev.charAt(p) === ".") {
+      // Borrar un punto de miles borra el número que está al lado.
+      if (e.inputType === "deleteContentForward") { el.value = v.slice(0, p) + v.slice(p + 1); el.setSelectionRange(p, p); }
+      else if (p > 0) { el.value = v.slice(0, p - 1) + v.slice(p); el.setSelectionRange(p - 1, p - 1); }
+    }
+    // Si entró más de un carácter junto (pegado, autocompletado), los puntos pueden ser decimales, como en leerMonto.
+    formatearCampo(el, e.inputType === "insertFromPaste" || e.inputType === "insertFromDrop" || v.length > prev.length + 1);
+  }, true);
+  document.addEventListener("focusin", function (e) { if (esCampoMonto(e.target)) formatearCampo(e.target, true); }, true);
 
   // ---------- Hojas (paneles que suben) ----------
 
@@ -3278,7 +3338,12 @@
         if (c.type === "characterData") marcarAbreviados(c.target.parentNode);
         else for (var i = 0; i < c.addedNodes.length; i++) {
           var n = c.addedNodes[i];
-          if (n.nodeType === 1 && !n.classList.contains("abrev")) marcarAbreviados(n);
+          if (n.nodeType === 1 && !n.classList.contains("abrev")) {
+            marcarAbreviados(n);
+            // Los montos que ya vienen cargados (al editar) también con puntos.
+            var campos = n.querySelectorAll ? n.querySelectorAll('input[inputmode="decimal"]') : [];
+            for (var k = 0; k < campos.length; k++) if (campos[k].value) formatearCampo(campos[k], true);
+          }
           else if (n.nodeType === 3 && n.parentNode) marcarAbreviados(n.parentNode);
         }
       });
