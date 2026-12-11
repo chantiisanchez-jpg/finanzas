@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 20:32";
+  var VERSION = "11/12 20:59";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -213,6 +213,7 @@
     d.nameMemory = d.nameMemory || {};
     d.ipcOverrides = d.ipcOverrides || {};
     d.investments = d.investments || [];
+    d.recurrentes = d.recurrentes || [];
     // La categoría de los aportes y retiros a Disponible o en dólares es Ahorro (pedido del usuario, 10/12/2026).
     d.investments.forEach(function (f) { if (f.destino === "DISPONIBLE" || f.currency === "USD") f.category = "Ahorro"; });
     if (typeof d.portfolioValue !== "number") d.portfolioValue = 0;
@@ -856,6 +857,184 @@
       (mostrarFecha ? '<div class="muy-chico">' + fechaCorta(t.date) + "</div>" : "") + "</span></button>";
   }
 
+  // ---------- Recurrentes (pedido del usuario, 11/12/2026) ----------
+  // Gastos e ingresos que se repiten todos los meses: un día fijo (el 5 de cada mes) o el N.º día hábil (el 3.er día
+  // hábil). Se guardan en data.recurrentes y se cargan solos al abrir la app: los ingresos siempre; los gastos solo si
+  // la cuenta tiene saldo, y si no, quedan pendientes y se reintentan la próxima vez. Al terminar se muestra un solo
+  // resumen con todo lo que se cargó y lo que no (y una notificación, si el usuario la permitió).
+  var CLAVE_FERIADOS = "finanzas_pro.feriados";
+  var procesandoRec = false;
+  function feriadosGuardados() { try { return JSON.parse(localStorage.getItem(CLAVE_FERIADOS)) || {}; } catch (e) { return {}; } }
+  /** Trae los feriados nacionales de esos años (ArgentinaDatos) y los guarda; si no hay conexión, se usan los guardados. */
+  function cargarFeriados(anios) {
+    var g = feriadosGuardados(), faltan = anios.filter(function (a) { return !g[a]; });
+    return Promise.all(faltan.map(function (a) {
+      return jsonDe("https://api.argentinadatos.com/v1/feriados/" + a).then(function (l) {
+        g[a] = (l || []).map(function (f) { return f.fecha; }).filter(function (f) { return /^\d{4}-\d{2}-\d{2}$/.test(f); });
+      }).catch(function () {});
+    })).then(function () { try { localStorage.setItem(CLAVE_FERIADOS, JSON.stringify(g)); } catch (e) {} });
+  }
+  /** Día hábil: de lunes a viernes y que no sea feriado (sin la lista de feriados de ese año, solo se saltean sábados y domingos). */
+  function esHabil(f) {
+    var p = f.split("-"), dia = new Date(+p[0], +p[1] - 1, +p[2]).getDay();
+    if (dia === 0 || dia === 6) return false;
+    var l = feriadosGuardados()[p[0]];
+    return !(l && l.indexOf(f) >= 0);
+  }
+  function diasDelMes(m) { return new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(); }
+  /** La fecha en que toca un recurrente en el mes m ("AAAA-MM"). */
+  function fechaRecurrente(r, m) {
+    var ult = diasDelMes(m);
+    if (r.regla !== "HABIL") return m + "-" + String(Math.min(r.n, ult)).padStart(2, "0");
+    var cuenta = 0, f = null;
+    for (var d = 1; d <= ult; d++) {
+      f = m + "-" + String(d).padStart(2, "0");
+      if (esHabil(f) && ++cuenta === r.n) return f;
+    }
+    return f;   // si el mes no tiene tantos días hábiles, el último día del mes
+  }
+  // Hora en que se carga y en que suenan sus recordatorios (pedido del usuario, 11/12/2026); antes era siempre a las 9.
+  function horaRec(r) { return /^\d{2}:\d{2}$/.test(r.hora || "") ? r.hora : "09:00"; }
+  // El recordatorio tiene su propia hora (pedido del usuario, 11/12/2026); si no se eligió, la del recurrente.
+  function horaAviso(r) { return /^\d{2}:\d{2}$/.test(r.horaAviso || "") ? r.horaAviso : horaRec(r); }
+  function ahoraHM() { var d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+  function ordinal(n) { return n + (n === 1 || n === 3 ? ".er" : ".º"); }
+  function textoRegla(r, corto) { return r.regla === "HABIL" ? ordinal(r.n) + " día hábil" + (corto ? "" : " del mes") : "Día " + r.n + (corto ? "" : " de cada mes"); }
+  /** Las fechas que ya tocaron y todavía no se cargaron, de la más vieja a la más nueva. */
+  function pendientesRec(r) {
+    var l = [], m = mesDe(r.desde), fin = mesActual(), h = hoy();
+    for (var i = 0; m <= fin && i < 240; i++, m = mesMover(m, 1)) {
+      var f = fechaRecurrente(r, m);
+      if (f >= r.desde && (!r.ultima || f > r.ultima) && (f < h || (f === h && ahoraHM() >= horaRec(r)))) l.push(f);
+    }
+    return l;
+  }
+  /** La próxima fecha en que toca (después de hoy). */
+  function proximaRec(r) {
+    var m = mesDe(r.desde > hoy() ? r.desde : hoy());
+    for (var i = 0; i < 24; i++, m = mesMover(m, 1)) {
+      var f = fechaRecurrente(r, m);
+      if ((f > hoy() || (f === hoy() && ahoraHM() < horaRec(r))) && f >= r.desde && (!r.ultima || f > r.ultima)) return f;
+    }
+    return null;
+  }
+  /** Moneda en que se carga: la elegida, si la cuenta la tiene; si no, la de la cuenta. */
+  function monedaRec(r) { var ms = monedasDe(cuenta(r.accountId)); return ms.indexOf(r.currency) >= 0 ? r.currency : ms[0]; }
+
+  /** Carga lo que ya tocó. Primero los ingresos de cada día, así el sueldo llega antes que el alquiler del mismo día. */
+  function procesarRecurrentes() {
+    if (procesandoRec || !data.recurrentes.length) return;
+    procesandoRec = true;
+    var anios = {}; data.recurrentes.forEach(function (r) { pendientesRec(r).forEach(function (f) { anios[f.slice(0, 4)] = 1; }); });
+    // También el año que viene, para que la "próxima vez" de enero saltee los feriados.
+    anios[hoy().slice(0, 4)] = 1; anios[+hoy().slice(0, 4) + 1] = 1;
+    cargarFeriados(Object.keys(anios)).then(function () {
+      procesandoRec = false;
+      var cola = [];
+      data.recurrentes.forEach(function (r) { pendientesRec(r).forEach(function (f) { cola.push({ r: r, f: f }); }); });
+      var recs = recordatoriosRec();
+      if (!cola.length && !recs.length) return;
+      cola.sort(function (a, b) { return a.f < b.f ? -1 : a.f > b.f ? 1 : (a.r.type === "INCOME" ? -1 : 0) - (b.r.type === "INCOME" ? -1 : 0); });
+      var hechos = [], fallas = [], trabados = {};
+      cola.forEach(function (x) {
+        var r = x.r, a = cuenta(r.accountId), mon = monedaRec(r);
+        if (trabados[r.id]) return;   // si una fecha no se pudo cargar, las siguientes esperan (van en orden)
+        if (!a || (r.type === "EXPENSE" && saldo(a, mon) < r.amount - 0.005)) {
+          trabados[r.id] = true; r.falta = x.f;
+          fallas.push({ r: r, f: x.f, motivo: a ? "Sin fondos: hay " + plata(saldo(a, mon), mon) : "La cuenta ya no existe" });
+          return;
+        }
+        var t = { id: nuevoId("tx"), type: r.type, name: r.name, amount: r.amount, category: r.category, accountId: r.accountId, date: x.f, comment: "", currency: mon, recurrenteId: r.id };
+        agregarMov(t);
+        r.ultima = x.f; delete r.falta;
+        hechos.push({ r: r, f: x.f, mon: mon });
+      });
+      guardar();
+      if (!hojaAbierta) render();
+      resumenRecurrentes(hechos, fallas, recs);
+    });
+  }
+
+  /** Un solo cartel con todo: lo que se cargó y lo que no (en vez de un aviso por cada uno). */
+  // Recordatorios (pedido del usuario, 11/12/2026): el mismo día, 1 o 2 días antes, 1 o 2 semanas antes, a la hora del recurrente.
+  // La app no tiene servidor: el aviso sale al abrirla (cartel y notificación), una sola vez por fecha.
+  var RECORDAR = [[0, "El mismo día"], [1, "1 día antes"], [2, "2 días antes"], [7, "1 semana antes"], [14, "2 semanas antes"]];
+  function cuandoVence(f) {
+    var d = Math.round((new Date(f + "T12:00") - new Date(hoy() + "T12:00")) / 864e5);
+    return d === 0 ? "hoy" : d === 1 ? "mañana" : "en " + d + " días";
+  }
+  /** Los recordatorios que ya tocaron y no se mostraron. Marca como avisados todos los de esa fecha. */
+  function recordatoriosRec() {
+    var l = [], h = hoy(), hm = ahoraHM();
+    data.recurrentes.forEach(function (r) {
+      if (!r.recordar || !r.recordar.length) return;
+      r.avisos = (r.avisos || []).filter(function (k) { return k.slice(0, 10) >= sumarDias(h, -40); });
+      [mesActual(), mesMover(mesActual(), 1)].forEach(function (m) {
+        var f = fechaRecurrente(r, m);
+        if (f < h || f < r.desde || (r.ultima && f <= r.ultima)) return;
+        var toca = r.recordar.filter(function (k) { var mom = sumarDias(f, -k); return mom < h || (mom === h && hm >= horaAviso(r)); });
+        var nuevos = toca.filter(function (k) { return r.avisos.indexOf(f + "|" + k) < 0; });
+        if (!nuevos.length) return;
+        toca.forEach(function (k) { if (r.avisos.indexOf(f + "|" + k) < 0) r.avisos.push(f + "|" + k); });
+        l.push({ r: r, f: f });
+      });
+    });
+    if (l.length) guardar();
+    return l.sort(function (a, b) { return a.f < b.f ? -1 : 1; });
+  }
+  function resumenRecurrentes(hechos, fallas, recs) {
+    recs = recs || [];
+    function fila(x, mal) {
+      var g = x.r.type === "EXPENSE", mon = x.mon || monedaRec(x.r);
+      return '<div class="mov">' + iconoCat(x.r.category) + '<span class="txt"><div class="nom">' + esc(x.r.name) + '</div><div class="sub">' +
+        (mal ? esc(x.motivo) : esc(x.r.category) + " · " + fechaCorta(x.f)) + '</div></span><span class="der"><div class="m ' + (mal ? "gasto" : g ? "" : "ingreso") + '">' +
+        plata(g ? -x.r.amount : x.r.amount, mon, !g) + '</div>' + (mal ? '<div class="muy-chico">' + fechaCorta(x.f) + "</div>" : "") + "</span></div>";
+    }
+    var h = "<h3>" + (hechos.length || fallas.length ? "Recurrentes" : "Recordatorio") + "</h3>";
+    if (fallas.length) h += '<div class="chico" style="margin:6px 0 4px;font-weight:600;color:var(--expense)">No se pudieron cargar (' + fallas.length + ")</div>" +
+      '<div class="lista">' + fallas.map(function (x) { return fila(x, true); }).join("") + "</div>" +
+      '<div class="muy-chico" style="margin-top:6px">Se vuelven a intentar la próxima vez que abras la app.</div>';
+    if (hechos.length) h += '<div class="chico" style="margin:14px 0 4px;font-weight:600;color:var(--fg)">Se cargaron (' + hechos.length + ")</div>" +
+      '<div class="lista">' + hechos.map(function (x) { return fila(x, false); }).join("") + "</div>";
+    if (recs.length) h += '<div class="chico" style="margin:14px 0 4px;font-weight:600;color:var(--fg)">Próximos</div><div class="lista">' + recs.map(function (x) {
+      var g = x.r.type === "EXPENSE";
+      return '<div class="mov">' + iconoCat(x.r.category) + '<span class="txt"><div class="nom">' + esc(x.r.name) + '</div><div class="sub">' + (g ? "Se debita " : "Entra ") + cuandoVence(x.f) +
+        '</div></span><span class="der"><div class="m ' + (g ? "" : "ingreso") + '">' + plata(g ? -x.r.amount : x.r.amount, monedaRec(x.r), !g) + '</div><div class="muy-chico">' + fechaCorta(x.f) + "</div></span></div>";
+    }).join("") + "</div>";
+    h += '<button class="btn" id="rEntendido" style="margin-top:16px">Entendido</button>';
+    if (!hojaAbierta) abrirHoja(h, function (hoja) { hoja.querySelector("#rEntendido").onclick = function () { cerrarHoja(); }; });
+    var partes = [];
+    var ing = hechos.filter(function (x) { return x.r.type === "INCOME"; }).length, gas = hechos.length - ing;
+    if (ing) partes.push(ing === 1 ? "Se cargó 1 ingreso." : "Se cargaron " + ing + " ingresos.");
+    if (gas) partes.push(gas === 1 ? "Se cargó 1 gasto." : "Se cargaron " + gas + " gastos.");
+    if (fallas.length) partes.push(fallas.length === 1 ? "1 gasto no se pudo cargar por falta de fondos." : fallas.length + " gastos no se pudieron cargar por falta de fondos.");
+    recs.forEach(function (x) { partes.push(x.r.name + ": " + plata(x.r.amount, monedaRec(x.r)) + " " + cuandoVence(x.f) + "."); });
+    notificar(fallas.length ? "Gastos sin cargar" : hechos.length ? "Recurrentes cargados" : "Recordatorio", partes.join(" "));
+  }
+  /** Notificación del sistema, si el usuario la permitió (se pide al guardar el primer recurrente). */
+  function notificar(titulo, texto) {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    var opc = { body: texto, icon: "icon-192.png", tag: "recurrentes" };
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.ready.then(function (r) { r.showNotification(titulo, opc); }).catch(function () {});
+    else try { new Notification(titulo, opc); } catch (e) {}
+  }
+
+  /** Sección "Recurrentes" del inicio. */
+  function seccionRecurrentes() {
+    var l = data.recurrentes.filter(function (r) { return cuentaEnFiltro(r.accountId); });
+    var h = '<div class="entre"><h2>Recurrentes</h2><button class="link" data-acc="recurrente">+ Nuevo</button></div>';
+    if (!l.length) return h + '<div class="chico" style="margin:-4px 0 8px">Programá gastos o ingresos que se repiten cada mes (alquiler, sueldo) y se cargan solos.</div>';
+    l = l.map(function (r) { return { r: r, p: r.falta || proximaRec(r) || "9999" }; }).sort(function (a, b) { return a.p < b.p ? -1 : a.p > b.p ? 1 : 0; });
+    return h + '<div class="lista">' + l.map(function (x) {
+      var r = x.r, g = r.type === "EXPENSE", a = cuenta(r.accountId);
+      return '<button class="mov" data-acc="recurrente" data-id="' + esc(r.id) + '">' + iconoCat(r.category) +
+        '<span class="txt"><div class="nom">' + esc(r.name) + '</div><div class="sub"' + (r.falta ? ' style="color:var(--expense)"' : "") + ">" +
+        (r.falta ? "Sin fondos, " + fechaCorta(r.falta) : x.p !== "9999" ? (g ? "Se debita " : "Entra ") + cuandoVence(x.p) + ", " + fechaCorta(x.p) : "") + "</div></span>" +
+        '<span class="der"><div class="m ' + (g ? "" : "ingreso") + '">' + plata(g ? -r.amount : r.amount, monedaRec(r), !g) + "</div>" +
+        '<div class="muy-chico">' + textoRegla(r, true) + " · " + horaRec(r) + (data.accounts.length > 1 && a ? " · " + esc(a.name) : "") + "</div></span></button>";
+    }).join("") + "</div>";
+  }
+
   function saludo() { var h = new Date().getHours(); return h >= 5 && h <= 11 ? "Buen día" : h >= 12 && h <= 19 ? "Buenas tardes" : "Buenas noches"; }
 
   /** Moneda elegida para el panel principal (botón $ / US$). */
@@ -965,9 +1144,8 @@
           : '<div class="chico">' + (esteMes ? "Sin ingresos este mes" : "Sin ingresos en " + mesNombre(mes).toLowerCase()) + "</div>") +
         '<div class="entre chico" style="margin-top:6px"><span>' + (resta >= 0 ? "Restante" : "Gastaste e invertiste de más") + '</span><b class="' + (resta >= 0 ? "ingreso" : "gasto") + '">' + plata(resta, mon, true) + "</b></div>"
         : '<div class="chico" style="margin-top:12px">' + (esteMes ? "Todavía no hay movimientos este mes." : "No hay movimientos en " + mesNombre(mes).toLowerCase() + ".") + "</div>") + "</div>";
-    var ult = mezclar(data.transactions.filter(enFiltro).slice(0, 6), (data.exchanges || []).filter(function (x) { return cuentaEnFiltro(x.fromId) || cuentaEnFiltro(x.toId); }).slice(0, 6)).slice(0, 6);
-    h += '<div class="entre"><h2>Últimos movimientos</h2>' + (ult.length ? '<button class="link" data-acc="tab" data-tab="actividad">Ver todos</button>' : "") + "</div>";
-    h += '<div class="lista">' + (ult.length ? ult.map(function (e) { return fila(e, true); }).join("") : '<div class="vacio">Todavía no cargaste movimientos.<br>Tocá <b>Gasto</b>, <b>Ingreso</b> o <b>Importar</b> para empezar.</div>') + "</div>";
+    // Los movimientos van en Actividad; en el inicio, debajo de "Este mes", solo los recurrentes (pedido del usuario, 11/12/2026).
+    h += seccionRecurrentes();
     return h;
   }
 
@@ -2250,6 +2428,99 @@
     abrirHoja("", montar);
   }
 
+  /** Hoja para crear o editar un recurrente. */
+  function hojaRecurrente(id) {
+    var ed = id ? data.recurrentes.filter(function (r) { return r.id === id; })[0] : null;
+    var c0 = ed ? ed.accountId : (cuentaParaCargar() || data.accounts[0] || {}).id;
+    var st = {
+      tipo: ed ? ed.type : "EXPENSE", monto: ed ? plano(ed.amount) : "", nombre: ed ? ed.name : "",
+      cat: ed ? ed.category : null, catTocada: !!ed, cuenta: c0, moneda: ed ? ed.currency : monedasDe(cuenta(c0))[0],
+      regla: ed ? ed.regla : "DIA", n: ed ? ed.n : +hoy().slice(8, 10), recordar: ed && ed.recordar ? ed.recordar.slice() : [], hora: ed ? horaRec(ed) : "09:00", horaAviso: ed ? horaAviso(ed) : "09:00"
+    };
+    if (!st.cat) st.cat = sugerir(st.nombre, st.tipo);
+    function borrador() { return { hora: st.hora, regla: st.regla, n: st.n, desde: ed ? ed.desde : sumarDias(hoy(), 1), ultima: ed ? ed.ultima : null }; }
+
+    function html() {
+      var gasto = st.tipo === "EXPENSE", ms = monedasDe(cuenta(st.cuenta));
+      if (ms.indexOf(st.moneda) < 0) st.moneda = ms[0];
+      var h = "<h3>" + (ed ? "Editar recurrente" : "Nuevo recurrente") + "</h3>" +
+        '<div class="segmento" style="margin-top:8px"><button data-h="tipo" data-v="EXPENSE" class="' + (gasto ? "sel" : "") + '">Gasto</button><button data-h="tipo" data-v="INCOME" class="' + (gasto ? "" : "sel") + '">Ingreso</button></div>';
+      if (ms.length > 1) h += '<div class="segmento chicoSeg" style="margin-top:8px"><button data-h="moneda" data-v="ARS" class="' + (st.moneda === "ARS" ? "sel" : "") + '">$ Pesos</button><button data-h="moneda" data-v="USD" class="' + (st.moneda === "USD" ? "sel" : "") + '">US$ Dólares</button></div>';
+      h += '<div class="montoGrande"><div class="chico">Monto en ' + (st.moneda === "USD" ? "dólares" : "pesos") + '</div><input id="rMonto" inputmode="decimal" placeholder="' + (st.moneda === "USD" ? "US$ 0" : "$ 0") + '" value="' + esc(st.monto) + '" autocomplete="off"></div>';
+      h += '<label class="campo"><span>Concepto</span><input id="rNombre" value="' + esc(st.nombre) + '" autocomplete="off" autocapitalize="sentences" placeholder="' + (gasto ? "Ej: Alquiler" : "Ej: Sueldo") + '"></label>';
+      h += '<div class="chico" style="margin:12px 0 8px;font-weight:600;color:var(--fg)">Categoría</div><div class="chips" style="--acento:' + (gasto ? "var(--expense)" : "var(--income)") + '">' +
+        categorias(st.tipo).map(function (c) { return '<button class="chip' + (c === st.cat ? " sel" : "") + '" data-h="cat" data-v="' + esc(c) + '"><span class="punto" style="background:' + colorCat(c) + '"></span>' + esc(c) + "</button>"; }).join("") + "</div>";
+      h += '<label class="campo"><span>' + (gasto ? "Cuenta de débito" : "Cuenta de destino") + '</span><select id="rCuenta">' + data.accounts.map(function (a) {
+        return '<option value="' + esc(a.id) + '"' + (a.id === st.cuenta ? " selected" : "") + ">" + esc(a.name) + " · " + textoSaldo(a) + "</option>";
+      }).join("") + "</select></label>";
+      var opciones = st.regla === "HABIL" ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (k) { return [k, ordinal(k) + " día hábil"]; })
+        : Array.apply(null, Array(31)).map(function (x, k) { return [k + 1, "Día " + (k + 1) + (k + 1 > 28 ? " (o el último del mes)" : "")]; });
+      h += '<div class="chico" style="margin:12px 0 8px;font-weight:600;color:var(--fg)">Todos los meses</div>' +
+        '<div class="segmento chicoSeg"><button data-h="regla" data-v="DIA" class="' + (st.regla === "DIA" ? "sel" : "") + '">Día del mes</button><button data-h="regla" data-v="HABIL" class="' + (st.regla === "HABIL" ? "sel" : "") + '">Día hábil</button></div>' +
+        '<label class="campo"><span>' + (st.regla === "HABIL" ? "Qué día hábil (sin fines de semana ni feriados)" : "Qué día") + '</span><select id="rN">' + opciones.map(function (o) {
+          return '<option value="' + o[0] + '"' + (o[0] === st.n ? " selected" : "") + ">" + o[1] + "</option>";
+        }).join("") + "</select></label>" +
+        '<label class="campo"><span>Hora</span><input id="rHora" type="time" value="' + st.hora + '"></label>';
+      h += '<div class="chico" style="margin:12px 0 8px;font-weight:600;color:var(--fg)">Recordatorio</div><div class="chips">' + RECORDAR.map(function (o) {
+        return '<button class="chip' + (st.recordar.indexOf(o[0]) >= 0 ? " sel" : "") + '" data-h="recordar" data-v="' + o[0] + '">' + o[1] + "</button>";
+      }).join("") + "</div>" +
+        (st.recordar.length ? '<label class="campo"><span>Hora del recordatorio</span><input id="rHoraAviso" type="time" value="' + st.horaAviso + '"></label>' : "");
+      var px = proximaRec(borrador());
+      h += '<div class="chico" id="rProxima">' + (px ? "Próxima vez: " + fechaLarga(px) + " a las " + st.hora + (gasto ? ". Si ese día no hay saldo en la cuenta, no se carga y te avisa." : ". Se carga sola y te avisa.") : "") + "</div>";
+      h += '<div class="error" id="rError"></div><button class="btn" id="rGuardar">' + (ed ? "Guardar cambios" : "Guardar") + "</button>";
+      if (ed) h += '<button class="btn peligro" id="rBorrar" style="margin-top:10px">Eliminar recurrente</button><div class="muy-chico" style="margin-top:6px;text-align:center">Lo que ya se cargó queda en Actividad.</div>';
+      return h;
+    }
+
+    function montar(hoja) {
+      hoja.innerHTML = '<div class="asa"></div>' + html();
+      hoja.querySelector("#rMonto").oninput = function (e) { st.monto = e.target.value; };
+      hoja.querySelector("#rNombre").oninput = function (e) {
+        st.nombre = e.target.value;
+        if (!st.catTocada) { st.cat = sugerir(st.nombre, st.tipo); Array.prototype.forEach.call(hoja.querySelectorAll('[data-h="cat"]'), function (c) { c.classList.toggle("sel", c.getAttribute("data-v") === st.cat); }); }
+      };
+      hoja.querySelector("#rCuenta").onchange = function (e) { st.cuenta = e.target.value; montar(hoja); };
+      hoja.querySelector("#rN").onchange = function (e) { st.n = +e.target.value; montar(hoja); };
+      hoja.querySelector("#rHora").onchange = function (e) { if (/^\d{2}:\d{2}/.test(e.target.value)) { st.hora = e.target.value.slice(0, 5); montar(hoja); } };
+      var ha = hoja.querySelector("#rHoraAviso");
+      if (ha) ha.onchange = function (e) { if (/^\d{2}:\d{2}/.test(e.target.value)) st.horaAviso = e.target.value.slice(0, 5); };
+      hoja.onclick = function (e) {
+        var b = e.target.closest ? e.target.closest("[data-h]") : null;
+        if (!b) return;
+        var h = b.getAttribute("data-h"), v = b.getAttribute("data-v");
+        if (h === "tipo") { st.tipo = v; if (!st.catTocada || categorias(v).indexOf(st.cat) < 0) { st.cat = sugerir(st.nombre, v); st.catTocada = false; } montar(hoja); }
+        else if (h === "cat") { st.cat = v; st.catTocada = true; montar(hoja); }
+        else if (h === "moneda") { st.moneda = v; montar(hoja); }
+        else if (h === "recordar") { var k = +v, i = st.recordar.indexOf(k); if (i >= 0) st.recordar.splice(i, 1); else st.recordar.push(k); st.recordar.sort(function (a, b) { return a - b; }); montar(hoja); }
+        else if (h === "regla") { st.regla = v; st.n = v === "HABIL" ? 1 : +hoy().slice(8, 10); montar(hoja); }
+      };
+      hoja.querySelector("#rGuardar").onclick = function () {
+        var v = leerMonto(st.monto), err = hoja.querySelector("#rError");
+        if (v == null || !(v > 0)) { err.textContent = "Ingresá un monto mayor a cero."; return; }
+        if (!cuenta(st.cuenta)) { err.textContent = "Elegí una cuenta."; return; }
+        var r = ed || { id: nuevoId("rec"), desde: sumarDias(hoy(), 1), ultima: null };   // empieza mañana: lo de hoy se carga a mano
+        r.type = st.tipo; r.amount = r2(v); r.name = st.nombre.trim() || st.cat; r.category = st.cat;
+        r.accountId = st.cuenta; r.currency = st.moneda; r.regla = st.regla; r.n = st.n; r.recordar = st.recordar.slice(); r.hora = st.hora; r.horaAviso = st.horaAviso;
+        delete r.falta;
+        if (!ed) data.recurrentes.push(r);
+        guardar();
+        cerrarHoja();
+        render();
+        aviso(ed ? "Cambios guardados." : "Recurrente guardado. Próxima vez: " + fechaLarga(proximaRec(r) || hoy()) + ".");
+        // La primera vez se pide permiso para avisar con una notificación (el pedido tiene que salir de un toque).
+        if ("Notification" in window && Notification.permission === "default") try { Notification.requestPermission(); } catch (e) {}
+        procesarRecurrentes();
+      };
+      var borrar = hoja.querySelector("#rBorrar");
+      if (borrar) borrar.onclick = function () {
+        if (!confirm("¿Eliminar \"" + ed.name + "\"? Deja de cargarse todos los meses.")) return;
+        data.recurrentes = data.recurrentes.filter(function (r) { return r.id !== ed.id; });
+        guardar(); cerrarHoja(); render(); aviso("Recurrente eliminado.");
+      };
+    }
+    abrirHoja("", montar);
+  }
+
   function agregarCategoria(tipo, nombre) {
     var limpio = nombre.trim();
     if (!limpio) return null;
@@ -3474,6 +3745,7 @@
     else if (acc === "dolarTipo") { data.usdAuto = b.getAttribute("data-casa"); data.usdUpdated = null; guardar(); render(); actualizarDolar(true); }
     else if (acc === "dolarAhora") actualizarDolar(true);
     else if (acc === "detalle") hojaDetalle(b.getAttribute("data-id"));
+    else if (acc === "recurrente") hojaRecurrente(b.getAttribute("data-id"));
     else if (acc === "cuenta") hojaCuenta(b.getAttribute("data-id"));
     else if (acc === "tab") { tab = b.getAttribute("data-tab"); window.scrollTo(0, 0); render(); }
     else if (acc === "privacidad") { if (b.tagName !== "INPUT") e.preventDefault(); data.privacy = !data.privacy; guardar(); render(); }
@@ -3549,6 +3821,7 @@
     if (document.visibilityState !== "visible") return;
     if (!hojaAbierta) render();
     actualizarDolar(false);
+    procesarRecurrentes();
   });
 
   document.addEventListener("click", explicarAbreviado, true);
@@ -3579,6 +3852,9 @@
   if (act.cuenta !== "TODO" && act.cuenta !== "SIN_EXCL" && !cuenta(act.cuenta)) act.cuenta = "TODO";
   render();
   actualizarDolar(false);
+  procesarRecurrentes();
+  // Con la app abierta, cada minuto se fija si llegó la hora de algún recurrente o recordatorio.
+  setInterval(function () { if (document.visibilityState === "visible") procesarRecurrentes(); }, 60000);
 
   if ("serviceWorker" in navigator && location.protocol === "https:") {
     navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (r) { r.update(); }).catch(function () {});
