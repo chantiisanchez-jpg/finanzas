@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 20:24";
+  var VERSION = "11/12 20:32";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -914,7 +914,17 @@
     // En Todas las cuentas, Invertido (aportes menos retiros del mes) se ve siempre, aunque sea $0 (pedido del usuario).
     var verInv = act.cuenta === "TODO";
     var ing = totalMesEn("INCOME", mes, mon), gas = totalMesEn("EXPENSE", mes, mon), inv = act.cuenta === "TODO" ? invertidoMes(mes, mon) : 0;
-    var pct = ing > 0 ? Math.min(100, gas / ing * 100) : (gas > 0 ? 100 : 0);
+    // Reparto del ingreso (pedido del usuario, 11/12/2026): qué parte fue a gastos y qué parte a Inversiones. Si en el mes
+    // se sacó más de Inversiones de lo que se puso, eso cuenta como ingreso (no como porcentaje negativo).
+    var invMas = Math.max(0, inv), base = ing + Math.max(0, -inv);
+    var partes = [["Gastos", gas, "var(--warning)"], ["Inversiones", invMas, "var(--primary)"]].filter(function (p) { return p[1] > 0.005; })
+      .map(function (p) { var pc = base > 0.005 ? p[1] / base * 100 : 100; return [p[0], 0, p[2], pc]; });
+    // Ancho de cada parte en la barra: su porcentaje, achicado en proporción si entre las dos pasan del 100 %.
+    var suma = partes.reduce(function (t, p) { return t + p[3]; }, 0), esc100 = suma > 100 ? 100 / suma : 1;
+    partes.forEach(function (p) { p[1] = p[3] * esc100; });
+    // Lo que queda sin gastar ni invertir: la parte gris, con su nombre (pedido del usuario).
+    var resta = base - gas - invMas, restaPct = base > 0.005 && resta > 0.005 ? resta / base * 100 : 0;
+    var leyenda = partes.concat(restaPct > 0 ? [["Restante", restaPct, "var(--outline)", restaPct]] : []);
     var hayMes = data.transactions.some(function (t) { return mesDe(t.date) === mes && enFiltro(t); });
     // Fecha y saludo a la izquierda; ayuda y cuenta actual arriba a la derecha, en la misma fila. Para que el nombre
     // de la cuenta entre en un celular, la derecha puede ocupar hasta el 60 % y el nombre pasa a dos renglones.
@@ -950,9 +960,11 @@
       '<button class="fila" data-acc="irTipo" data-tipo="EXPENSE"><span class="icono fondo-gasto">' + ICON.gasto + '</span><div><div class="chico">Gastos</div><b>' + plata(gas, mon) + "</b></div></button>" +
       // En Todas las cuentas, lo que pasó a Inversiones este mes (tercera columna).
       (verInv ? '<button class="fila" data-acc="tab" data-tab="inversiones"><span class="icono" style="background:var(--pcont);color:var(--primary)">' + ICON.inversiones + '</span><div><div class="chico">Invertido</div><b>' + plata(inv, mon) + "</b></div></button>" : "") + "</div>" +
-      (hayMes ? '<div class="barra"><div style="width:' + pct.toFixed(1) + '%"></div></div><div class="entre chico"><span>' +
-        (ing > 0 ? "Gastaste el " + numero(gas / ing * 100, 0, false) + "% de tus ingresos" : esteMes ? "Sin ingresos este mes" : "Sin ingresos en " + mesNombre(mes).toLowerCase()) + '</span><b class="' + (ing - gas >= 0 ? "ingreso" : "gasto") + '">' + plata(ing - gas, mon, true) + "</b></div>"
-        : Math.abs(inv) >= 0.005 ? "" : '<div class="chico" style="margin-top:12px">' + (esteMes ? "Todavía no hay movimientos este mes." : "No hay movimientos en " + mesNombre(mes).toLowerCase() + ".") + "</div>") + "</div>";
+      (hayMes || Math.abs(inv) >= 0.005 ? '<div class="barra reparto">' + leyenda.map(function (p) { return '<div style="width:' + p[1].toFixed(1) + "%;background:" + p[2] + '"></div>'; }).join("") + "</div>" +
+        (base > 0.005 ? '<div class="leyendaReparto chico">' + leyenda.map(function (p) { return '<span><span class="punto" style="background:' + p[2] + '"></span>' + p[0] + " " + numero(p[3], 0, false) + "%</span>"; }).join("") + "</div>"
+          : '<div class="chico">' + (esteMes ? "Sin ingresos este mes" : "Sin ingresos en " + mesNombre(mes).toLowerCase()) + "</div>") +
+        '<div class="entre chico" style="margin-top:6px"><span>' + (resta >= 0 ? "Restante" : "Gastaste e invertiste de más") + '</span><b class="' + (resta >= 0 ? "ingreso" : "gasto") + '">' + plata(resta, mon, true) + "</b></div>"
+        : '<div class="chico" style="margin-top:12px">' + (esteMes ? "Todavía no hay movimientos este mes." : "No hay movimientos en " + mesNombre(mes).toLowerCase() + ".") + "</div>") + "</div>";
     var ult = mezclar(data.transactions.filter(enFiltro).slice(0, 6), (data.exchanges || []).filter(function (x) { return cuentaEnFiltro(x.fromId) || cuentaEnFiltro(x.toId); }).slice(0, 6)).slice(0, 6);
     h += '<div class="entre"><h2>Últimos movimientos</h2>' + (ult.length ? '<button class="link" data-acc="tab" data-tab="actividad">Ver todos</button>' : "") + "</div>";
     h += '<div class="lista">' + (ult.length ? ult.map(function (e) { return fila(e, true); }).join("") : '<div class="vacio">Todavía no cargaste movimientos.<br>Tocá <b>Gasto</b>, <b>Ingreso</b> o <b>Importar</b> para empezar.</div>') + "</div>";

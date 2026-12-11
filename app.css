@@ -63,6 +63,11 @@ button.fila { text-align: left; width: 100%; } /* Las columnas de "Este mes" se 
 .acciones svg { width: 24px; height: 24px; }
 .barra { height: 8px; border-radius: 6px; background: var(--variant); overflow: hidden; margin: 14px 0 8px; }
 .barra > div { height: 100%; background: var(--warning); border-radius: 6px; }
+/* Reparto del ingreso en "Este mes": gastos e inversiones lado a lado, con 2 px de separación. */
+.barra.reparto { display: flex; gap: 2px; }
+.barra.reparto > div { flex: none; }
+.leyendaReparto { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; }
+.entre .punto, .leyendaReparto .punto { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 5px; vertical-align: 1px; }
 .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 /* Ingresos, Gastos e Invertido en una fila, centrados: ícono arriba y montos un poco más chicos para que entren en el celular. */
 .dos.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
