@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 00:29";
+  var VERSION = "11/12 20:19";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -908,7 +908,9 @@
     } else { var ten = tenencias(act.cuenta !== "TODO"); pesos = ten.pesos; dolares = ten.dolares; var enInv = act.cuenta === "TODO" ? ten.inv : null; }
     var mon = monedaPanel();
     var total = mon === "USD" ? dolares + pesos / data.usdRate : pesos + dolares * data.usdRate;
-    var mes = mesActual();
+    // Mes de la tarjeta "Este mes": se puede mover con ‹ › (pedido del usuario, 11/12/2026); arranca en el actual.
+    if (!act.mesInicio || act.mesInicio > mesActual()) act.mesInicio = mesActual();
+    var mes = act.mesInicio, esteMes = mes === mesActual();
     var ing = totalMesEn("INCOME", mes, mon), gas = totalMesEn("EXPENSE", mes, mon), inv = act.cuenta === "TODO" ? invertidoMes(mes, mon) : 0;
     var pct = ing > 0 ? Math.min(100, gas / ing * 100) : (gas > 0 ? 100 : 0);
     var hayMes = data.transactions.some(function (t) { return mesDe(t.date) === mes && enFiltro(t); });
@@ -936,7 +938,9 @@
       '<button data-acc="divisas"><span class="c">' + ICON.divisas + "</span>Divisas</button>" +
       '<button data-acc="transferir"><span class="c">' + ICON.transferir + "</span>Transferir</button></div></div>" +
       '<button class="masAcciones" data-acc="importarExtracto">' + ICON.importar + "<span>Cargar el resumen del banco (PDF)</span></button>";
-    h += '<div class="tarjeta" style="margin-top:14px"><div class="entre"><b style="font-size:17px">Este mes</b><span class="chico">' + mesNombre(mes).split(" ")[0] + "</span></div>" +
+    var nomMes = mesNombre(mes); // Siempre con el año (pedido del usuario).
+    h += '<div class="tarjeta" style="margin-top:14px"><div class="entre"><b style="font-size:17px">' + (esteMes ? "Este mes" : "Mes") + "</b>" +
+      '<span class="mesChico"><button data-acc="inicioMes" data-n="-1" aria-label="Mes anterior">‹</button><span>' + nomMes + '</span><button data-acc="inicioMes" data-n="1" aria-label="Mes siguiente"' + (esteMes ? " disabled" : "") + ">›</button></span></div>" +
       // Con "Invertido" van los tres en una fila (.tres: ícono arriba, más angosto).
       '<div class="dos' + (Math.abs(inv) >= 0.005 ? " tres" : "") + '" style="margin-top:12px">' +
       // Cada uno lleva a su lugar (pedido del usuario): Ingresos y Gastos a Actividad con ese tipo, Invertido a Inversiones.
@@ -946,7 +950,7 @@
       (Math.abs(inv) >= 0.005 ? '<button class="fila" data-acc="tab" data-tab="inversiones"><span class="icono" style="background:var(--pcont);color:var(--primary)">' + ICON.inversiones + '</span><div><div class="chico">Invertido</div><b>' + plata(inv, mon) + "</b></div></button>" : "") + "</div>" +
       (hayMes ? '<div class="barra"><div style="width:' + pct.toFixed(1) + '%"></div></div><div class="entre chico"><span>' +
         (ing > 0 ? "Gastaste el " + numero(gas / ing * 100, 0, false) + "% de tus ingresos" : "Sin ingresos este mes") + '</span><b class="' + (ing - gas >= 0 ? "ingreso" : "gasto") + '">' + plata(ing - gas, mon, true) + "</b></div>"
-        : Math.abs(inv) >= 0.005 ? "" : '<div class="chico" style="margin-top:12px">Todavía no hay movimientos este mes.</div>') + "</div>";
+        : Math.abs(inv) >= 0.005 ? "" : '<div class="chico" style="margin-top:12px">' + (esteMes ? "Todavía no hay movimientos este mes." : "No hay movimientos en " + mesNombre(mes).toLowerCase() + ".") + "</div>") + "</div>";
     var ult = mezclar(data.transactions.filter(enFiltro).slice(0, 6), (data.exchanges || []).filter(function (x) { return cuentaEnFiltro(x.fromId) || cuentaEnFiltro(x.toId); }).slice(0, 6)).slice(0, 6);
     h += '<div class="entre"><h2>Últimos movimientos</h2>' + (ult.length ? '<button class="link" data-acc="tab" data-tab="actividad">Ver todos</button>' : "") + "</div>";
     h += '<div class="lista">' + (ult.length ? ult.map(function (e) { return fila(e, true); }).join("") : '<div class="vacio">Todavía no cargaste movimientos.<br>Tocá <b>Gasto</b>, <b>Ingreso</b> o <b>Importar</b> para empezar.</div>') + "</div>";
@@ -3460,7 +3464,8 @@
     else if (acc === "tab") { tab = b.getAttribute("data-tab"); window.scrollTo(0, 0); render(); }
     else if (acc === "privacidad") { if (b.tagName !== "INPUT") e.preventDefault(); data.privacy = !data.privacy; guardar(); render(); }
     else if (acc === "actTipo") { act.tipo = b.getAttribute("data-tipo"); act.ver = 10; render(); }
-    else if (acc === "irTipo") { tab = "actividad"; act.vista = "movs"; act.tipo = b.getAttribute("data-tipo"); act.ver = 10; window.scrollTo(0, 0); render(); }
+    else if (acc === "irTipo") { tab = "actividad"; act.vista = "movs"; act.tipo = b.getAttribute("data-tipo"); act.mes = act.mesInicio || mesActual(); act.ver = 10; window.scrollTo(0, 0); render(); }
+    else if (acc === "inicioMes") { act.mesInicio = mesMover(act.mesInicio || mesActual(), +b.getAttribute("data-n")); render(); }
     else if (acc === "actCuenta") { elegirCuenta(b.getAttribute("data-v")); render(); }
     else if (acc === "actMes") { act.mes = mesMover(act.mes, +b.getAttribute("data-n")); act.ver = 10; render(); }
     else if (acc === "verMas") { act.ver += 50; document.getElementById("listaAct").innerHTML = listaActividad(); }

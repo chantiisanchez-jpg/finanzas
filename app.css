@@ -100,6 +100,10 @@ button.fila { text-align: left; width: 100%; } /* Las columnas de "Este mes" se 
 .mes { display: flex; align-items: center; justify-content: space-between; background: var(--surface); border-radius: 22px; padding: 8px; box-shadow: var(--sombra); font-weight: 700; font-size: 17px; }
 .mes button { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; }
 .mes button:disabled { opacity: .3; }
+/* Mes de la tarjeta "Este mes" del inicio: flechas chicas al lado del nombre. */
+.mesChico { display: flex; align-items: center; gap: 2px; font-size: 13px; color: var(--muted); }
+.mesChico button { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; color: var(--fg); }
+.mesChico button:disabled { opacity: .3; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { padding: 7px 12px; border-radius: 18px; border: 1px solid var(--outline); font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
 .chip.sel { background: var(--variant); border-color: var(--primary); color: var(--primary); font-weight: 600; }
