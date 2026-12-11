@@ -273,3 +273,9 @@ details.ayuda p { margin: 8px 0 2px; color: var(--fg); line-height: 1.45; }
 .filaD .mini svg { width: 18px; height: 18px; }
 /* Una opción que todavía no se puede usar (ej.: Retiro con la cartera vacía). */
 .segmento button:disabled { opacity: .4; cursor: default; }
+/* Tipos de inversión, arriba del título de Inversiones. */
+.tiposInv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 4px 0 14px; }
+.tiposInv button { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.tiposInv span.c { width: 46px; height: 46px; border-radius: 50%; background: var(--pcont); color: var(--primary); display: grid; place-items: center; }
+.tiposInv svg { width: 24px; height: 24px; fill: currentColor; }
+.tiposInv .pronto span.c { opacity: .55; }

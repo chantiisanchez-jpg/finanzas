@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 00:04";
+  var VERSION = "11/12 00:10";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -795,11 +795,12 @@
     aplicarTema();
     var navs = document.querySelectorAll("#nav button");
     // La inflación no está en la barra: se abre desde Informes o Ajustes y queda marcada la pestaña de origen.
-    var marcada = tab === "inflacion" ? tabVolver : tab;
+    var marcada = tab === "inflacion" ? tabVolver : tab === "divisasInv" ? "inversiones" : tab;
     for (var i = 0; i < navs.length; i++) navs[i].classList.toggle("sel", navs[i].getAttribute("data-tab") === marcada);
     if (tab === "inicio") { vista.innerHTML = vistaInicio(); ajustarCabecera(); }
     else if (tab === "actividad") vista.innerHTML = vistaActividad();
     else if (tab === "inversiones") vista.innerHTML = vistaInversiones();
+    else if (tab === "divisasInv") vista.innerHTML = vistaDivisasInv();
     else if (tab === "inflacion") { vista.innerHTML = vistaInflacion(); engancharInflacion(); }
     else vista.innerHTML = vistaAjustes();
     var b = document.getElementById("buscar");
@@ -1623,10 +1624,26 @@
     };
   }
 
+  /** Apartado Divisas de Inversiones (pedido del usuario: cada tipo de inversión tiene su apartado con el detalle). */
+  function vistaDivisasInv() {
+    return '<div class="fila" style="margin-top:6px"><button class="btnAyuda" data-acc="tab" data-tab="inversiones" aria-label="Volver">‹</button><div><h1 style="margin:0">Divisas</h1><div class="chico">Tus dólares en Inversiones</div></div></div>' +
+      '<div style="margin-top:14px">' + tarjetaDolaresInv() + "</div>";
+  }
+  var TIPOS_INV = [
+    ["divisas", "Divisas", ICON.divisas],
+    ["acciones", "Acciones", '<svg viewBox="0 0 24 24"><path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/></svg>'],
+    ["cedears", "CEDEARs", '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>'],
+    ["bonos", "Bonos", '<svg viewBox="0 0 24 24"><path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/></svg>']
+  ];
   function vistaInversiones() {
     // Los aportes y retiros en dólares se ven en Divisas (pedido del usuario), no en esta lista.
     var r = analizarCartera(), lista = (data.investments || []).filter(function (f) { return f.currency !== "USD"; });
-    var h = '<h1>Inversiones</h1><div class="chico" style="margin:-8px 0 14px">Rendimiento real de tu cartera</div>';
+    // Tipos de inversión, arriba del título (pedido del usuario, 11/12/2026). Cada uno abre su apartado con el detalle;
+    // por ahora solo existe el de Divisas, los demás avisan que vienen próximamente.
+    var h = '<div class="tiposInv">' + TIPOS_INV.map(function (t) {
+      return '<button data-acc="invTipo" data-v="' + t[0] + '"' + (t[0] === "divisas" ? "" : ' class="pronto"') + '><span class="c">' + t[2] + "</span>" + t[1] + "</button>";
+    }).join("") + "</div>";
+    h += '<h1>Inversiones</h1><div class="chico" style="margin:-8px 0 14px">Rendimiento real de tu cartera</div>';
     h += '<button class="hero" data-acc="invValor" style="display:block;width:100%;text-align:left;color:var(--on-hero)"><div class="entre"><span style="opacity:.85">Valor actual de la cartera</span><span style="opacity:.8">✎</span></div>' +
       '<div class="monto">' + plata(data.portfolioValue || 0) + '</div><div style="opacity:.7;font-size:12px">' +
       (data.portfolioValueDate ? "Valuada el " + fechaLarga(data.portfolioValueDate) + " · tocá para actualizar" : "Tocá para cargar cuánto vale hoy todo lo invertido") + "</div>" +
@@ -1648,7 +1665,6 @@
     // Disponible (pedido del usuario): pesos en Inversiones que no están en ningún instrumento (aportes sin invertir y ventas de dólares).
     h += '<h2>Disponible</h2><div class="tarjeta"><div class="entre"><div class="kpi"><div class="chico">Sin invertir</div><div class="valor">' + plata(dv0.pesos) + "</div></div></div>" +
       '<div class="muy-chico" style="margin-top:6px">Pesos que pasaste a Inversiones y todavía no están en ningún instrumento. Con ellos podés comprar dólares.</div></div>';
-    h += tarjetaDolaresInv();
     h += '<div class="entre"><h2>Aportes y retiros</h2><span class="chico">' + nMovs(lista.length) + "</span></div>";
     h += '<div class="lista">' + (lista.length ? lista.map(function (f) {
       var col = COLOR_INVERSION[f.category] || "#8B95A1", aporte = f.kind === "APORTE";
@@ -1667,8 +1683,8 @@
   function tarjetaDolaresInv() {
     var dv = divisasInversion(), tiene = dv.dolares > 0.005;
     // Sección Divisas de Inversiones (más adelante, junto a Acciones, CEDEARs y demás instrumentos).
-    var h = '<h2>Divisas</h2><div class="tarjeta">';
-    if (!dv.ops) h += '<div class="chico">Comprá dólares desde acá (o desde Divisas en el inicio): quedan con la cotización de la compra y ves si ganás o perdés.</div>';
+    var h = '<div class="tarjeta">';
+    if (!dv.ops) h += '<div class="chico">Comprá dólares o aportá los que ya tenés: quedan con su cotización y ves si ganás o perdés.</div>';
     else {
       var valor = dv.dolares * data.usdRate, gan = valor - dv.costo;
       h += '<div class="entre" style="align-items:flex-start"><div class="kpi"><div class="chico">Tenés</div><div class="valor">' + plata(dv.dolares, "USD") + "</div></div>" +
@@ -3466,6 +3482,10 @@
     else if (acc === "invNuevo") hojaInversion();
     else if (acc === "conInv") { data.conInversiones = !!b.checked; guardar(); render(); }
     else if (acc === "invComprar") hojaDivisas({ tipo: "COMPRA" });
+    else if (acc === "invTipo") {
+      if (b.getAttribute("data-v") === "divisas") { tab = "divisasInv"; window.scrollTo(0, 0); render(); }
+      else aviso(b.textContent + " estará disponible próximamente.");
+    }
     else if (acc === "invVender") hojaDivisas({ tipo: "VENTA", de: INV });
     else if (acc === "invValor") hojaValorCartera();
     else if (acc === "invDetalle") hojaDetalleInversion(b.getAttribute("data-id"));
