@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "10/12 22:24";
+  var VERSION = "10/12 22:33";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -316,7 +316,7 @@
   }
   /**
    * Antes de borrar: si deshacer la operación deja alguna cuenta en negativo (y más abajo que ahora), devuelve el aviso
-   * ("Ojo: Principal va a quedar en −$35.000"); si no, "". Prueba deshaciendo y vuelve a dejar todo como estaba.
+   * ("Atención: el saldo de Principal quedará en −$35.000"); si no, "". Prueba deshaciendo y vuelve a dejar todo como estaba.
    */
   function avisoNegativo(ids, deshacer, rehacer) {
     var antes = {}, t = [];
@@ -324,10 +324,10 @@
     deshacer();
     Object.keys(antes).forEach(function (id) {
       var a = cuenta(id);
-      monedasDe(a).forEach(function (m) { var v = saldo(a, m); if (v < -0.005 && v < antes[id][m] - 0.005) t.push(a.name + " va a quedar en " + plata(v, m)); });
+      monedasDe(a).forEach(function (m) { var v = saldo(a, m); if (v < -0.005 && v < antes[id][m] - 0.005) t.push("el saldo de " + a.name + " quedará en " + plata(v, m)); });
     });
     rehacer();
-    return t.length ? "\n\nOjo: " + t.join(" y ") + "." : "";
+    return t.length ? "\n\nAtención: " + t.join(" y ") + "." : "";
   }
   function borrarMov(id) {
     var t = null;
