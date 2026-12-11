@@ -235,7 +235,9 @@ details.ayuda p { margin: 8px 0 2px; color: var(--fg); line-height: 1.45; }
 #nav svg { padding: 3px 14px; }
 
 /* Importar: modo deslizar (como en Android). Una tarjeta por comercio: a la derecha carga, a la izquierda descarta. */
-.hoja { overflow-x: hidden; }
+.hoja { overflow-x: hidden; overscroll-behavior: contain; }
+/* El fondo oscuro no deja arrastrar la pantalla de atrás. */
+.fondo { touch-action: none; }
 .barra.prog { margin: 10px 0 14px; }
 .barra.prog > div { background: var(--primary); transition: width .2s; }
 .tarjetaD {

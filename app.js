@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "10/12 23:35";
+  var VERSION = "10/12 23:39";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -652,8 +652,27 @@
     el.addEventListener("click", function (e) { if (sinClick) { sinClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
   }
 
+  /**
+   * Con una hoja abierta, la pantalla de atrás queda quieta (pedido del usuario, 10/12/2026). overflow: hidden no
+   * alcanza en el iPhone: el body se fija en su lugar y al cerrar se vuelve a donde estaba.
+   */
+  var fondoTrabado = null;
+  function trabarFondo() {
+    if (fondoTrabado != null) return;
+    fondoTrabado = window.scrollY || window.pageYOffset || 0;
+    var b = document.body.style;
+    b.position = "fixed"; b.top = -fondoTrabado + "px"; b.left = "0"; b.right = "0"; b.width = "100%";
+  }
+  function destrabarFondo() {
+    if (fondoTrabado == null) return;
+    var y = fondoTrabado, b = document.body.style;
+    fondoTrabado = null;
+    b.position = ""; b.top = ""; b.left = ""; b.right = ""; b.width = "";
+    window.scrollTo(0, y);
+  }
   function abrirHoja(html, alMontar) {
     cerrarHoja(true);
+    trabarFondo();
     var capa = document.getElementById("capa");
     capa.innerHTML = '<div class="fondo"></div><div class="hoja"><div class="asa"></div>' + html + "</div>";
     capa.style.pointerEvents = "auto";
@@ -725,6 +744,7 @@
     var capa = document.getElementById("capa");
     if (!hojaAbierta) return;
     hojaAbierta = null;
+    destrabarFondo();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     capa.classList.remove("abierta");
     capa.style.pointerEvents = "none";
