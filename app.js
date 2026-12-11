@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 00:16";
+  var VERSION = "11/12 00:19";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -1685,7 +1685,7 @@
     var dv0 = divisasInversion();
     // Disponible (pedido del usuario): pesos en Inversiones que no están en ningún instrumento (aportes sin invertir y ventas de dólares).
     h += '<h2>Disponible</h2><div class="tarjeta"><div class="entre"><div class="kpi"><div class="chico">Sin invertir</div><div class="valor">' + plata(dv0.pesos) + "</div></div></div>" +
-      '<div class="muy-chico" style="margin-top:6px">Pesos que pasaste a Inversiones y todavía no están en ningún instrumento. Con ellos podés comprar dólares.</div></div>';
+      '<div class="muy-chico" style="margin-top:6px">Pesos que pasaste a Inversiones y todavía no están en ningún instrumento.</div></div>';
     h += '<div class="entre"><h2>Aportes y retiros</h2><span class="chico">' + nMovs(lista.length) + "</span></div>";
     h += '<div class="lista">' + (lista.length ? lista.map(function (f) {
       var col = COLOR_INVERSION[f.category] || "#8B95A1", aporte = f.kind === "APORTE";
