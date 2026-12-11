@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "10/12 23:25";
+  var VERSION = "10/12 23:31";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -379,6 +379,7 @@
     if (saldo(de, monDe) < monto) return "Fondos insuficientes en " + de.name + ".";
     if (monDe !== monA && !(cotiz > 0)) return "Falta la cotización del dólar.";
     var llegan = monDe === monA ? monto : monDe === "ARS" ? monto / cotiz : monto * cotiz;
+    if (llegan > MAXIMO) return "Son más de un trillón: el máximo de la app.";
     sumarSaldo(de, monDe, -monto);
     sumarSaldo(a, monA, r2(llegan));
     guardar();
@@ -419,9 +420,9 @@
   if (oscuroSistema && oscuroSistema.addEventListener) oscuroSistema.addEventListener("change", aplicarTema);
 
   var avisoT = null;
-  function aviso(texto, ms) {
+  function aviso(texto, ms, centrado) {
     var cont = document.getElementById("aviso");
-    cont.innerHTML = '<div>' + esc(texto) + "</div>";
+    cont.innerHTML = "<div" + (centrado ? ' style="text-align:center"' : "") + ">" + esc(texto) + "</div>";
     var d = cont.firstChild;
     requestAnimationFrame(function () { d.classList.add("ver"); });
     clearTimeout(avisoT);
@@ -492,6 +493,7 @@
   // En todo campo de monto (inputmode="decimal") se ponen los puntos de miles mientras se escribe, y en los montos
   // grandes (.montoGrande) la letra se achica para que entre todo (pedido del usuario, 10/12/2026). La coma es el
   // decimal: si se toca el punto del teclado, se escribe una coma. leerMonto() lee igual "1.234.567,89" y las cuentas.
+  var MAXIMO = 1e18;
   function esCampoMonto(el) { return el && el.tagName === "INPUT" && el.getAttribute("inputmode") === "decimal"; }
   /** Agrupa de a mil cada número del texto. pegado: los puntos pueden ser decimales ("1.5"), como los lee leerMonto. */
   function conPuntos(v, pegado) {
@@ -509,7 +511,8 @@
   /** En los montos grandes, la letra se achica para que entre el número entero (de 42 px hasta 20 px). */
   function ajustarLetra(el) {
     if (!el.parentNode || !el.parentNode.classList || !el.parentNode.classList.contains("montoGrande")) return;
-    var cs = getComputedStyle(el), ancho = el.clientWidth - 8;
+    // Alto fijo (CSS) para que no salte lo de abajo, y aire a los costados.
+    var cs = getComputedStyle(el), ancho = el.clientWidth - 32;
     if (!medidor) medidor = document.createElement("canvas").getContext("2d");
     medidor.font = cs.fontWeight + " 42px " + cs.fontFamily;
     var w = medidor.measureText(el.value || el.placeholder || "").width * 1.02;
@@ -545,6 +548,14 @@
     }
     // Si entró más de un carácter junto (pegado, autocompletado), los puntos pueden ser decimales, como en leerMonto.
     formatearCampo(el, e.inputType === "insertFromPaste" || e.inputType === "insertFromDrop" || v.length > prev.length + 1);
+    // Tope para todos los montos: un trillón (pedido del usuario, 10/12/2026). Si se pasa, queda lo que había.
+    var total = leerMonto(el.value);
+    if (total != null && Math.abs(total) > MAXIMO && Math.abs(leerMonto(prev) || 0) <= MAXIMO) {
+      el.value = prev;
+      el._prev = prev;
+      ajustarLetra(el);
+      aviso("El máximo es un trillón ($1.000.000.000.000.000.000). ¿Tanto vas a tener? Si es así, avisanos y lo ampliamos.", 5000, true);
+    }
   }, true);
   document.addEventListener("focusin", function (e) { if (esCampoMonto(e.target)) formatearCampo(e.target, true); }, true);
 
@@ -2393,6 +2404,7 @@
         if (!(k > 0)) { err.textContent = st.estado === "buscando" ? "Esperá: se está buscando la cotización." : "Falta la cotización."; return; }
         if (st.de === a && st.de !== INV && !esMixta(cuenta(st.de))) { err.textContent = "Elegí dos cuentas distintas."; return; }
         var compra = st.tipo === "COMPRA", pesos = r2(v * k);
+        if (pesos > MAXIMO) { err.textContent = "Son más de un trillón de pesos: el máximo de la app."; return; }
         var disponible = disp(st.de, compra ? "ARS" : "USD"), necesita = compra ? pesos : v;
         if (disponible < necesita - 0.005) {
           err.textContent = "No alcanza: en " + nombreLado(st.de) + " hay " + plata(Math.max(0, disponible), compra ? "ARS" : "USD") + " y " + (compra ? "la compra necesita " : "querés vender ") + plata(necesita, compra ? "ARS" : "USD") + ".";
