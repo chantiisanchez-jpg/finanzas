@@ -271,3 +271,5 @@ details.ayuda p { margin: 8px 0 2px; color: var(--fg); line-height: 1.45; }
 .filaD.fuera .frente > * { opacity: .5; }
 .filaD .mini { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; }
 .filaD .mini svg { width: 18px; height: 18px; }
+/* Una opción que todavía no se puede usar (ej.: Retiro con la cartera vacía). */
+.segmento button:disabled { opacity: .4; cursor: default; }
