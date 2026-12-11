@@ -5,12 +5,15 @@
   --income: #15803D; --expense: #DC2626; --warning: #D97706; --info: #0EA5E9;
   --hero1: #061433; --hero2: #1E3A8A; --on-hero: #F1F5FF; --accent: #93C5FD; --raised: #FFFFFF;
   --sombra: 0 1px 2px rgba(15, 23, 42, .07);
+  /* Series de gráficos (orden fijo, validado para daltonismo): 1 azul, 2 naranja, 3 aqua. */
+  --serie1: #257de0; --serie2: #f47230; --serie3: #00b894;
 }
 :root.oscuro {
   --bg: #0A0F1A; --fg: #E6ECF5; --surface: #111827; --variant: #1A2333; --muted: #94A3B8;
   --outline: #334155; --line: #1E293B; --primary: #60A5FA; --on-primary: #0B1A33; --pcont: #1E3A6B;
   --income: #4ADE80; --expense: #F87171; --warning: #FBBF24; --info: #38BDF8;
   --hero1: #15296B; --hero2: #070F24; --raised: #273449; --sombra: none;
+  --serie1: #338ced; --serie2: #e76624; --serie3: #00a888;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { background: var(--bg); }
@@ -279,3 +282,9 @@ details.ayuda p { margin: 8px 0 2px; color: var(--fg); line-height: 1.45; }
 .tiposInv span.c { width: 46px; height: 46px; border-radius: 50%; background: var(--pcont); color: var(--primary); display: grid; place-items: center; }
 .tiposInv svg { width: 24px; height: 24px; fill: currentColor; }
 .tiposInv .pronto span.c { opacity: .55; }
+/* Composición de la cartera: barra segmentada fina (8 px, puntas redondeadas, 2 px de separación) y su leyenda. */
+.compoBarra { display: flex; gap: 2px; height: 8px; margin: 12px 0 6px; }
+.compoBarra span { border-radius: 4px; min-width: 4px; }
+.compoBarra span:first-child { border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
+.compoBarra span:last-child { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
+.compoFila .punto { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 8px; vertical-align: 0; }

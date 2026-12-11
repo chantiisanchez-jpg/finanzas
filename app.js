@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 00:10";
+  var VERSION = "11/12 00:16";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -1624,6 +1624,27 @@
     };
   }
 
+  /**
+   * Composición de la cartera por tipo (pedido del usuario, 11/12/2026; reemplaza a "Cómo se calcula"): cuánto hay en
+   * cada agregado, a valor de hoy en pesos. Por ahora Disponible, Divisas y la cartera (sin desglosar hasta que existan
+   * los apartados de Acciones, CEDEARs y Bonos). Colores en orden fijo (--serie1..3), validados para daltonismo.
+   */
+  function tarjetaComposicion() {
+    var dv = divisasInversion(), cartera = data.portfolioValue > 0 ? data.portfolioValue : 0;
+    var partes = [["Disponible", Math.max(0, dv.pesos), "var(--serie1)"], ["Divisas", Math.max(0, dv.dolares) * data.usdRate, "var(--serie2)"], ["Cartera", cartera, "var(--serie3)"]];
+    var total = partes.reduce(function (t, x) { return t + x[1]; }, 0);
+    var h = '<h2>Composición de la cartera</h2><div class="tarjeta">';
+    if (!(total > 0.005)) return h + '<div class="chico">Cuando tengas plata en Inversiones, acá vas a ver cómo se reparte entre Disponible, Divisas y lo demás.</div></div>';
+    var con = partes.filter(function (x) { return x[1] > 0.005; });
+    h += '<div class="entre"><span class="chico">Total a valor de hoy</span><b>' + plata(total) + "</b></div>" +
+      '<div class="compoBarra" role="img" aria-label="' + esc(con.map(function (x) { return x[0] + " " + pct(x[1] / total * 100, 1); }).join(", ")) + '">' +
+      con.map(function (x) { return '<span title="' + esc(x[0] + ": " + plata(x[1]) + " (" + pct(x[1] / total * 100, 1) + ")") + '" style="flex:' + x[1] + ";background:" + x[2] + '"></span>'; }).join("") + "</div>";
+    h += con.map(function (x) {
+      return '<div class="clave compoFila"><span><span class="punto" style="background:' + x[2] + '"></span>' + x[0] + "</span><span>" + plata(x[1]) + ' <span class="chico">· ' + pct(x[1] / total * 100, 1) + "</span></span></div>";
+    }).join("");
+    if (cartera > 0.005) h += '<div class="muy-chico" style="margin-top:6px">La cartera se va a separar en Acciones, CEDEARs y Bonos cuando estén sus apartados.</div>';
+    return h + "</div>";
+  }
   /** Apartado Divisas de Inversiones (pedido del usuario: cada tipo de inversión tiene su apartado con el detalle). */
   function vistaDivisasInv() {
     return '<div class="fila" style="margin-top:6px"><button class="btnAyuda" data-acc="tab" data-tab="inversiones" aria-label="Volver">‹</button><div><h1 style="margin:0">Divisas</h1><div class="chico">Tus dólares en Inversiones</div></div></div>' +
@@ -1672,9 +1693,8 @@
         '<span class="txt"><div class="nom">' + esc(f.description || f.category) + '</div><div class="sub">' + (aporte ? "Aporte" : "Retiro") + " · " + esc(f.category) + (f.accountId && cuenta(f.accountId) ? (aporte ? " · desde " : " · a ") + esc(cuenta(f.accountId).name) : "") + "</div></span>" +
         '<span class="der"><div class="m">' + (aporte ? "+" : "−") + plata(f.amount, f.currency) + '</div><div class="muy-chico">' + fechaCorta(f.date) + "</div></span></button>";
     }).join("") : '<div class="vacio">Todavía no cargaste inversiones.<br>Registrá cada aporte (plata que pasás de una cuenta a tu cartera) y cada retiro con el botón <b>Nuevo aporte</b>.</div>') + "</div>";
-    h += '<div class="tarjeta" style="margin-top:14px"><b style="font-size:14px">ⓘ Cómo se calcula</b><div class="chico" style="margin-top:6px">Cada aporte y retiro se ajusta por IPC hasta la fecha de valuación (pesos de hoy). ' +
-      "Con esos flujos y el valor actual se busca la tasa anual que los iguala (XIRR): con montos nominales da el rendimiento nominal; con pesos de hoy, el real. " +
-      "Los ingresos y gastos no entran acá. Con pocos meses de datos la tasa anualizada puede verse exagerada.</div></div>";
+    // Espacio al final para que el botón Nuevo aporte no tape lo último.
+    h += tarjetaComposicion() + '<div style="height:76px"></div>';
     h += '<button class="fab" data-acc="invNuevo">' + ICON.mas + "Nuevo aporte</button>";
     return h;
   }
