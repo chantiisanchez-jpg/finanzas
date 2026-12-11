@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "10/12 22:10";
+  var VERSION = "10/12 22:24";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -313,6 +313,21 @@
     data.transactions[i] = t;
     ordenar();
     guardar();
+  }
+  /**
+   * Antes de borrar: si deshacer la operación deja alguna cuenta en negativo (y más abajo que ahora), devuelve el aviso
+   * ("Ojo: Principal va a quedar en −$35.000"); si no, "". Prueba deshaciendo y vuelve a dejar todo como estaba.
+   */
+  function avisoNegativo(ids, deshacer, rehacer) {
+    var antes = {}, t = [];
+    ids.forEach(function (id) { var a = cuenta(id); if (a) antes[id] = { ARS: saldo(a, "ARS"), USD: saldo(a, "USD") }; });
+    deshacer();
+    Object.keys(antes).forEach(function (id) {
+      var a = cuenta(id);
+      monedasDe(a).forEach(function (m) { var v = saldo(a, m); if (v < -0.005 && v < antes[id][m] - 0.005) t.push(a.name + " va a quedar en " + plata(v, m)); });
+    });
+    rehacer();
+    return t.length ? "\n\nOjo: " + t.join(" y ") + "." : "";
   }
   function borrarMov(id) {
     var t = null;
@@ -1898,7 +1913,8 @@
         if (d === "editar") hojaMovimiento({ editar: t });
         else if (d === "repetir") hojaMovimiento({ tipo: t.type, monto: plano(t.amount), nombre: t.name, cat: t.category, cuenta: t.accountId, moneda: monedaTx(t) });
         else if (d === "borrar") {
-          if (!confirm("¿Borrar " + (gasto ? "el gasto" : "el ingreso") + " \"" + t.name + "\" de " + plata(t.amount, mon) + "? El saldo de la cuenta se ajusta.")) return;
+          var ojo = avisoNegativo([t.accountId], function () { aplicar(t, -1); }, function () { aplicar(t, 1); });
+          if (!confirm("¿Borrar " + (gasto ? "el gasto" : "el ingreso") + " \"" + t.name + "\" de " + plata(t.amount, mon) + "? Se deshace solo este movimiento; lo que hiciste después queda igual." + ojo)) return;
           borrarMov(t.id); cerrarHoja(); render(); aviso("Movimiento borrado.");
         }
       };
@@ -2032,18 +2048,35 @@
    * - Venta desde una mixta: los pesos van a una cuenta (por defecto, la misma).
    * - Venta desde una cuenta en dólares: pregunta, a una cuenta con pesos o a Inversiones (pesos para invertir).
    * - Venta desde Inversiones (siempre se puede, si hay dólares): a una cuenta con pesos, nunca a una solo en dólares.
-   * pre: {tipo, de} para abrirla ya elegida (por ejemplo, "Vender" desde Inversiones).
+   * pre: {tipo, de} para abrirla ya elegida (por ejemplo, "Vender" desde Inversiones), o {editar: id} para abrir una
+   * operación guardada con todos sus datos y poder cambiar cualquiera (tipo, dólares, TC, cuentas, destino y fecha).
    */
   function hojaDivisas(pre) {
     pre = pre || {};
-    var inv = divisasInversion(), INVC = { id: INV, name: "Inversiones" };
+    var viejo = pre.editar ? (data.exchanges || []).filter(function (y) { return y.id === pre.editar; })[0] : null;
+    if (pre.editar && !viejo) return;
+    // Al editar, lo disponible es como si esa operación no existiera (se deshace y se vuelve a hacer con los datos nuevos).
+    var inv = divisasInversion(viejo ? viejo.id : undefined), INVC = { id: INV, name: "Inversiones" };
+    /** Lo que la operación que se edita le sumó (o restó) a esa cuenta, en esa moneda. */
+    function efecto(id, m) {
+      if (!viejo) return 0;
+      var c = viejo.type === "COMPRA", v = 0;
+      if (viejo.fromId === id && m === (c ? "ARS" : "USD")) v -= c ? viejo.pesos : viejo.usd;
+      if (viejo.toId === id && m === (c ? "USD" : "ARS")) v += c ? viejo.usd : viejo.pesos;
+      return v;
+    }
     var conPesos = data.accounts.filter(aceptaPesos), conDolares = data.accounts.filter(aceptaDolares);
     var soloDolares = data.accounts.filter(function (a) { return a.currency === "USD"; });
-    function disp(id, m) { if (id === INV) return m === "USD" ? inv.dolares : inv.pesos; var a = cuenta(id); return a ? saldo(a, m) : 0; }
+    function disp(id, m) { if (id === INV) return m === "USD" ? inv.dolares : inv.pesos; var a = cuenta(id); return a ? saldo(a, m) - efecto(id, m) : 0; }
     // Si no hay pesos para comprar pero sí dólares, arranca en "Vender dólares".
-    var hayPesos = conPesos.some(function (a) { return saldo(a, "ARS") > 0.005; }) || inv.pesos > 0.005;
-    var hayDolares = conDolares.some(function (a) { return saldo(a, "USD") > 0.005; }) || inv.dolares > 0.005;
+    var hayPesos = conPesos.some(function (a) { return disp(a.id, "ARS") > 0.005; }) || inv.pesos > 0.005;
+    var hayDolares = conDolares.some(function (a) { return disp(a.id, "USD") > 0.005; }) || inv.dolares > 0.005;
     var st = { tipo: pre.tipo || (!hayPesos && hayDolares ? "VENTA" : "COMPRA"), de: pre.de || null, a: null, destino: null, usd: "", casa: data.usdAuto === "" ? "" : data.usdAuto || "oficial", cotiz: null, cotizFecha: null, tc: data.usdAuto === "" && data.usdRate > 0 ? plano(data.usdRate) : "", tocado: false, estado: "", fecha: hoy() };
+    if (viejo) {
+      st.tipo = viejo.type; st.de = viejo.fromId; st.destino = viejo.toId === INV ? "INV" : "CUENTA"; st.a = viejo.toId === INV ? null : viejo.toId;
+      st.usd = plano(viejo.usd); st.tc = plano(viejo.rate); st.tocado = true; st.fecha = viejo.date;
+      st.casa = viejo.rateSource && viejo.rateSource !== "manual" ? viejo.rateSource : "";
+    }
     // tc: el TC que se usa (lo que dice el campo "Pesos por dólar"). Al elegir Oficial, Blue, etc. se completa solo con la
     // cotización de ese día; si el usuario lo cambia a mano (tocado), queda el suyo y la cotización buscada solo se muestra.
     /** De dónde sale la plata: las cuentas con esa moneda y, si tiene, Inversiones. */
@@ -2089,7 +2122,7 @@
     function pintar() {
       elegirCuentas();
       var compra = st.tipo === "COMPRA", d = destinos();
-      var h = '<h3>Divisas</h3><div class="segmento"><button data-z="tipo" data-v="COMPRA" class="' + (compra ? "sel" : "") + '">Comprar dólares</button><button data-z="tipo" data-v="VENTA" class="' + (compra ? "" : "sel") + '">Vender dólares</button></div>';
+      var h = "<h3>" + (viejo ? (viejo.type === "COMPRA" ? "Compra de dólares" : "Venta de dólares") : "Divisas") + '</h3><div class="segmento"><button data-z="tipo" data-v="COMPRA" class="' + (compra ? "sel" : "") + '">Comprar dólares</button><button data-z="tipo" data-v="VENTA" class="' + (compra ? "" : "sel") + '">Vender dólares</button></div>';
       var conSaldo = cuentasDe().filter(function (a) { return disp(a.id, compra ? "ARS" : "USD") > 0.005; });
       if (!conSaldo.length) {
         h += '<div class="chico" style="margin-top:14px">No tenés ' + (compra ? "pesos para comprar dólares" : "dólares para vender") + ". Así están tus cuentas:</div>" +
@@ -2120,7 +2153,8 @@
         (st.casa ? '<div class="muy-chico" id="zCotiz" style="margin-top:6px"></div>' : "") + "</div>";
       h += '<div class="chips" style="margin-top:12px"><button class="chip' + (st.fecha === hoy() ? " sel" : "") + '" data-z="fecha" data-v="' + hoy() + '">Hoy</button><button class="chip' + (st.fecha === sumarDias(hoy(), -1) ? " sel" : "") + '" data-z="fecha" data-v="' + sumarDias(hoy(), -1) + '">Ayer</button>' +
         '<label class="chip" style="position:relative">Otro día…<input id="zFecha" type="date" value="' + st.fecha + '" max="' + hoy() + '" style="position:absolute;inset:0;opacity:0;width:100%"></label></div>';
-      h += '<div class="detalle" id="zResumen" style="margin-top:12px"></div><div class="error" id="zError"></div><button class="btn" id="zOk">' + (compra ? "Comprar dólares" : "Vender dólares") + "</button>";
+      h += '<div class="detalle" id="zResumen" style="margin-top:12px"></div><div class="error" id="zError"></div><button class="btn" id="zOk">' + (viejo ? "Guardar cambios" : compra ? "Comprar dólares" : "Vender dólares") + "</button>" +
+        (viejo ? '<button class="btn peligro" data-z="borrar">Borrar operación</button>' : "");
       hojaAbierta.innerHTML = '<div class="asa"></div>' + h;
       enganchar();
       if (st.casa) pedir(); else mostrar();
@@ -2140,6 +2174,8 @@
       var disponible = disp(st.de, compra ? "ARS" : "USD"), falta = (compra ? pesos : v) > disponible + 0.005;
       res.innerHTML = '<div class="clave"><span>' + (compra ? "Pagás" : "Entregás") + '</span><span class="gasto">' + (compra ? plata(pesos) : plata(v, "USD")) + " de " + esc(nombreLado(st.de)) + "</span></div>" +
         '<div class="clave"><span>Recibís</span><span class="ingreso">' + (compra ? plata(v, "USD") : plata(pesos)) + (a ? " en " + esc(nombreLado(a)) : "") + "</span></div>" +
+        // Una compra guardada: lo que valen hoy esos dólares contra lo que se pagó.
+        (viejo && compra ? '<div class="clave"><span>Hoy valen</span><span>' + plata(v * data.usdRate) + " (" + plata(v * data.usdRate - pesos, "ARS", true) + ")</span></div>" : "") +
         // Al vender dólares de Inversiones, contra lo que costaron (costo promedio).
         (!compra && st.de === INV && inv.dolares > 0 ? (function () {
           var prom = inv.costo / inv.dolares, gan = pesos - Math.min(v, inv.dolares) * prom;
@@ -2161,6 +2197,7 @@
       var b = e.target.closest ? e.target.closest("[data-z]") : null;
       if (!b) return;
       var z = b.getAttribute("data-z"), v = b.getAttribute("data-v");
+      if (z === "borrar") { borrarCambio(viejo); return; }
       if (z === "tipo") { st.tipo = v; st.cotiz = null; if (st.casa) { st.tc = ""; st.tocado = false; } st.de = null; st.destino = null; pintar(); }
       else if (z === "destino") { st.destino = v; pintar(); }
       else if (z === "casa") { st.casa = v; st.cotiz = null; if (v) { st.tc = ""; st.tocado = false; } pintar(); }
@@ -2187,7 +2224,15 @@
           err.textContent = "No alcanza: en " + nombreLado(st.de) + " hay " + plata(Math.max(0, disponible), compra ? "ARS" : "USD") + " y " + (compra ? "la compra necesita " : "querés vender ") + plata(necesita, compra ? "ARS" : "USD") + ".";
           return;
         }
-        var x = { id: nuevoId("fx"), date: st.fecha, type: st.tipo, usd: r2(v), rate: r2(k), rateSource: st.casa && !st.tocado ? st.casa : "manual", pesos: pesos, fromId: st.de, toId: a };
+        // Si el TC es el que trajo el dólar elegido (o no cambió al editar), se guarda de qué dólar es; si no, es el del usuario.
+        var mismo = viejo && st.casa === viejo.rateSource && Math.abs(k - viejo.rate) < 0.005;
+        var x = { id: viejo ? viejo.id : nuevoId("fx"), date: st.fecha, type: st.tipo, usd: r2(v), rate: r2(k), rateSource: st.casa && (!st.tocado || mismo) ? st.casa : "manual", pesos: pesos, fromId: st.de, toId: a };
+        if (viejo) {
+          var e = reemplazarCambio(viejo, x);
+          if (e) { err.textContent = e; return; }
+          guardar(); cerrarHoja(); render(); aviso("Operación guardada.");
+          return;
+        }
         data.exchanges = data.exchanges || [];
         data.exchanges.unshift(x);
         data.exchanges.sort(function (p, q) { return p.date < q.date ? 1 : p.date > q.date ? -1 : 0; });
@@ -2208,67 +2253,42 @@
   }
 
   /**
-   * Corrige el TC de una operación guardada: los dólares quedan igual y se recalculan los pesos (y con eso los saldos
-   * y, si toca Inversiones, el costo y la ganancia). Devuelve un mensaje si no se puede; en ese caso no cambia nada.
+   * Cambia una operación guardada por otra (la editada): deshace la vieja y hace la nueva. Si alguna cuenta quedaría en
+   * negativo por el cambio, o lo que había en Inversiones ya se usó en otra operación, no cambia nada y devuelve el motivo.
    */
-  function corregirTC(x, tc) {
-    if (!(tc > 0)) return "Poné un TC mayor a cero.";
-    var antes = { rate: x.rate, pesos: x.pesos, rateSource: x.rateSource }, compra = x.type === "COMPRA";
-    // Saldos en pesos de la cuenta que paga (compra) o que recibe (venta), para no dejarla en negativo por la corrección.
-    var idPesos = compra ? x.fromId : x.toId, cta = cuenta(idPesos), saldoAntes = cta ? saldo(cta, "ARS") : 0;
-    cambiar(x, -1);
-    x.rate = r2(tc); x.pesos = r2(x.usd * tc); x.rateSource = "manual";
-    cambiar(x, 1);
+  function reemplazarCambio(viejo, nuevo) {
+    var antes = {};
+    [viejo.fromId, viejo.toId, nuevo.fromId, nuevo.toId].forEach(function (id) {
+      var a = cuenta(id); if (a) antes[id] = { ARS: saldo(a, "ARS"), USD: saldo(a, "USD") };
+    });
+    var i = data.exchanges.indexOf(viejo);
+    cambiar(viejo, -1); data.exchanges[i] = nuevo; cambiar(nuevo, 1);
     var err = null;
-    if (cta && saldo(cta, "ARS") < -0.005 && saldo(cta, "ARS") < saldoAntes) err = "No alcanza: " + cta.name + " quedaría en " + plata(saldo(cta, "ARS")) + ".";
-    else if ((x.fromId === INV || x.toId === INV) && divisasInversion().falta) err = "No se puede: los pesos para invertir de esta venta ya se usaron en otra operación.";
-    if (err) { cambiar(x, -1); x.rate = antes.rate; x.pesos = antes.pesos; x.rateSource = antes.rateSource; cambiar(x, 1); }
-    return err;
+    Object.keys(antes).forEach(function (id) {
+      var a = cuenta(id);
+      monedasDe(a).forEach(function (m) {
+        if (!err && saldo(a, m) < -0.005 && saldo(a, m) < antes[id][m] - 0.005) err = "No alcanza: " + a.name + " quedaría en " + plata(saldo(a, m), m) + ".";
+      });
+    });
+    if (!err && divisasInversion().falta) err = "No se puede: lo que había en Inversiones con esta operación ya se usó en otra. Cambiá o borrá esa primero.";
+    if (err) { cambiar(nuevo, -1); data.exchanges[i] = viejo; cambiar(viejo, 1); return err; }
+    data.exchanges.sort(function (p, q) { return p.date < q.date ? 1 : p.date > q.date ? -1 : 0; });
+    return null;
   }
 
-  function hojaCambio(id) {
-    var x = (data.exchanges || []).filter(function (y) { return y.id === id; })[0];
-    if (!x) return;
+  /** Borrar deshace solo lo que hizo esta operación, sobre los saldos de hoy: lo que pasó después queda como está
+   *  (igual que borrar un gasto o un ingreso). Si eso deja una cuenta en negativo, se ve en negativo. */
+  function borrarCambio(x) {
     var compra = x.type === "COMPRA";
-    function html() {
-      var inv = divisasInversion(), gan = inv.resultado[x.id];
-      return '<div class="asa"></div><h3>' + (compra ? "Compra de dólares" : "Venta de dólares") + "</h3>" +
-        '<div class="clave"><span>Dólares</span><span>' + plata(x.usd, "USD") + "</span></div>" +
-        // El TC se cambia acá mismo (por ejemplo, si el banco te lo dio a otro precio): los dólares quedan igual y se recalculan los pesos.
-        '<label class="campo"><span>TC, pesos por dólar' + (x.rateSource !== "manual" ? " (dólar " + nombreDolarMin(x.rateSource) + ")" : "") + '</span><input id="cxTc" inputmode="decimal" enterkeyhint="done" value="' + esc(plano(x.rate)) + '" autocomplete="off"></label>' +
-        '<div class="error" id="cxError"></div>' +
-        '<div class="clave"><span>Pesos</span><span id="cxPesos">' + plata(x.pesos) + "</span></div>" +
-        '<div class="clave"><span>' + (compra ? "Pagaste con" : "Salieron de") + "</span><span>" + esc(nombreLado(x.fromId)) + '</span></div><div class="clave"><span>' + (compra ? "Los dólares fueron a" : "Los pesos fueron a") + "</span><span>" + esc(nombreLado(x.toId)) + "</span></div>" +
-        '<div class="clave"><span>Fecha</span><span>' + fechaLarga(x.date) + "</span></div>" +
-        (compra ? '<div class="clave"><span>Hoy valen</span><span>' + plata(x.usd * data.usdRate) + " (" + plata(x.usd * data.usdRate - x.pesos, "ARS", true) + ")</span></div>" :
-          gan != null ? '<div class="clave"><span>Contra lo que pagaste</span><span class="' + (gan >= 0 ? "ingreso" : "gasto") + '">' + plata(gan, "ARS", true) + "</span></div>" : "") +
-        '<button class="btn peligro" data-z="borrar">Borrar operación</button>';
-    }
-    function montar(hoja) {
-      hoja.innerHTML = html();
-      var campo = hoja.querySelector("#cxTc"), err = hoja.querySelector("#cxError");
-      // Mientras escribe, muestra los pesos que van a quedar; al salir del campo (o con Enter) se guarda.
-      campo.oninput = function () { var tc = leerMonto(campo.value); err.textContent = ""; hoja.querySelector("#cxPesos").textContent = tc > 0 ? plata(r2(x.usd * tc)) : "—"; };
-      campo.onkeydown = function (e) { if (e.key === "Enter") campo.blur(); };
-      campo.onchange = function () {
-        var tc = leerMonto(campo.value);
-        if (tc > 0 && Math.abs(tc - x.rate) < 0.005) return;
-        var e = corregirTC(x, tc);
-        if (e) { err.textContent = e; campo.value = plano(x.rate); hoja.querySelector("#cxPesos").textContent = plata(x.pesos); return; }
-        guardar(); render(); montar(hoja); aviso("TC guardado: $" + numero(x.rate, 2, true) + ". Siguen siendo " + plata(x.usd, "USD") + ".");
-      };
-      hoja.onclick = function (e) {
-        if (!(e.target.closest && e.target.closest('[data-z="borrar"]'))) return;
-        // Si lo que entró a Inversiones ya se usó en otra operación, primero hay que borrar esa.
-        if ((x.toId === INV || x.fromId === INV) && divisasInversion(x.id).falta) { aviso("No se puede borrar: lo que entró a Inversiones con esta operación ya se usó en otra. Borrá esa primero."); return; }
-        if (!confirm("¿Borrar esta " + (compra ? "compra" : "venta") + "? Los saldos vuelven a como estaban.")) return;
-        cambiar(x, -1);
-        data.exchanges = data.exchanges.filter(function (y) { return y.id !== x.id; });
-        guardar(); cerrarHoja(); render(); aviso("Operación borrada.");
-      };
-    }
-    abrirHoja("", montar);
+    // Si lo que entró a Inversiones ya se usó en otra operación, primero hay que borrar esa.
+    if ((x.toId === INV || x.fromId === INV) && divisasInversion(x.id).falta) { aviso("No se puede borrar: lo que entró a Inversiones con esta operación ya se usó en otra. Borrá esa primero."); return; }
+    var ojo = avisoNegativo([x.fromId, x.toId], function () { cambiar(x, -1); }, function () { cambiar(x, 1); });
+    if (!confirm("¿Borrar esta " + (compra ? "compra" : "venta") + "? Se deshace solo esta operación; lo que hiciste después queda igual." + ojo)) return;
+    cambiar(x, -1);
+    data.exchanges = data.exchanges.filter(function (y) { return y.id !== x.id; });
+    guardar(); cerrarHoja(); render(); aviso("Operación borrada.");
   }
+
 
 
 
@@ -3031,7 +3051,7 @@
     else if (acc === "transferir") hojaTransferir();
     else if (acc === "ayuda") hojaAyuda();
     else if (acc === "divisas") hojaDivisas();
-    else if (acc === "cambio") hojaCambio(b.getAttribute("data-id"));
+    else if (acc === "cambio") hojaDivisas({ editar: b.getAttribute("data-id") });
     else if (acc === "cuentas") hojaCuentas();
     else if (acc === "importarExtracto") hojaImportar();
     else if (acc === "moneda") { data.heroCurrency = b.getAttribute("data-m"); guardar(); render(); }
