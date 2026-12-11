@@ -30,6 +30,7 @@ main { padding: 12px 18px calc(96px + env(safe-area-inset-bottom)); max-width: 6
 h1 { font-size: 30px; letter-spacing: -.5px; margin: 6px 0 14px; }
 h2 { font-size: 19px; margin: 22px 0 10px; letter-spacing: -.2px; }
 .fila { display: flex; align-items: center; gap: 10px; }
+button.fila { text-align: left; width: 100%; } /* Las columnas de "Este mes" se pueden tocar. */
 .entre { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .chico { font-size: 13px; color: var(--muted); }
 .muy-chico { font-size: 12px; color: var(--muted); }

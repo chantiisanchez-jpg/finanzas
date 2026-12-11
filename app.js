@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 00:25";
+  var VERSION = "11/12 00:29";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -938,10 +938,12 @@
       '<button class="masAcciones" data-acc="importarExtracto">' + ICON.importar + "<span>Cargar el resumen del banco (PDF)</span></button>";
     h += '<div class="tarjeta" style="margin-top:14px"><div class="entre"><b style="font-size:17px">Este mes</b><span class="chico">' + mesNombre(mes).split(" ")[0] + "</span></div>" +
       // Con "Invertido" van los tres en una fila (.tres: ícono arriba, más angosto).
-      '<div class="dos' + (Math.abs(inv) >= 0.005 ? " tres" : "") + '" style="margin-top:12px"><div class="fila"><span class="icono fondo-ingreso">' + ICON.ingreso + '</span><div><div class="chico">Ingresos</div><b>' + plata(ing, mon) + "</b></div></div>" +
-      '<div class="fila"><span class="icono fondo-gasto">' + ICON.gasto + '</span><div><div class="chico">Gastos</div><b>' + plata(gas, mon) + "</b></div></div>" +
+      '<div class="dos' + (Math.abs(inv) >= 0.005 ? " tres" : "") + '" style="margin-top:12px">' +
+      // Cada uno lleva a su lugar (pedido del usuario): Ingresos y Gastos a Actividad con ese tipo, Invertido a Inversiones.
+      '<button class="fila" data-acc="irTipo" data-tipo="INCOME"><span class="icono fondo-ingreso">' + ICON.ingreso + '</span><div><div class="chico">Ingresos</div><b>' + plata(ing, mon) + "</b></div></button>" +
+      '<button class="fila" data-acc="irTipo" data-tipo="EXPENSE"><span class="icono fondo-gasto">' + ICON.gasto + '</span><div><div class="chico">Gastos</div><b>' + plata(gas, mon) + "</b></div></button>" +
       // En Todas las cuentas, lo que pasó a Inversiones este mes (tercera columna).
-      (Math.abs(inv) >= 0.005 ? '<div class="fila"><span class="icono" style="background:var(--pcont);color:var(--primary)">' + ICON.inversiones + '</span><div><div class="chico">Invertido</div><b>' + plata(inv, mon) + "</b></div></div>" : "") + "</div>" +
+      (Math.abs(inv) >= 0.005 ? '<button class="fila" data-acc="tab" data-tab="inversiones"><span class="icono" style="background:var(--pcont);color:var(--primary)">' + ICON.inversiones + '</span><div><div class="chico">Invertido</div><b>' + plata(inv, mon) + "</b></div></button>" : "") + "</div>" +
       (hayMes ? '<div class="barra"><div style="width:' + pct.toFixed(1) + '%"></div></div><div class="entre chico"><span>' +
         (ing > 0 ? "Gastaste el " + numero(gas / ing * 100, 0, false) + "% de tus ingresos" : "Sin ingresos este mes") + '</span><b class="' + (ing - gas >= 0 ? "ingreso" : "gasto") + '">' + plata(ing - gas, mon, true) + "</b></div>"
         : Math.abs(inv) >= 0.005 ? "" : '<div class="chico" style="margin-top:12px">Todavía no hay movimientos este mes.</div>') + "</div>";
@@ -3458,6 +3460,7 @@
     else if (acc === "tab") { tab = b.getAttribute("data-tab"); window.scrollTo(0, 0); render(); }
     else if (acc === "privacidad") { if (b.tagName !== "INPUT") e.preventDefault(); data.privacy = !data.privacy; guardar(); render(); }
     else if (acc === "actTipo") { act.tipo = b.getAttribute("data-tipo"); act.ver = 10; render(); }
+    else if (acc === "irTipo") { tab = "actividad"; act.vista = "movs"; act.tipo = b.getAttribute("data-tipo"); act.ver = 10; window.scrollTo(0, 0); render(); }
     else if (acc === "actCuenta") { elegirCuenta(b.getAttribute("data-v")); render(); }
     else if (acc === "actMes") { act.mes = mesMover(act.mes, +b.getAttribute("data-n")); act.ver = 10; render(); }
     else if (acc === "verMas") { act.ver += 50; document.getElementById("listaAct").innerHTML = listaActividad(); }
