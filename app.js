@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "03/12 22:05";
+  var VERSION = "10/12 22:10";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -39,6 +39,8 @@
   // Cotizaciones de DolarApi (https://dolarapi.com, gratis y pública). Se usa el precio de venta.
   var DOLARES = [["oficial", "Oficial"], ["blue", "Blue"], ["bolsa", "MEP"], ["contadoconliqui", "CCL"], ["tarjeta", "Tarjeta"], ["", "Manual"]];
   function nombreDolar(casa) { for (var i = 0; i < DOLARES.length; i++) if (DOLARES[i][0] === casa) return DOLARES[i][1]; return "Manual"; }
+  /** Para usar dentro de una frase ("dólar blue"): en minúscula, salvo las siglas (MEP, CCL). */
+  function nombreDolarMin(casa) { var n = nombreDolar(casa); return /^[A-Z]+$/.test(n) ? n : n.toLowerCase(); }
 
   // Mismas reglas que importer/Categorizer.kt.
   var REGLAS_GASTO = [
@@ -640,20 +642,21 @@
 
   /** Moneda elegida para el panel principal (botón $ / US$). */
   function monedaPanel() { return data.heroCurrency === "USD" ? "USD" : "ARS"; }
-  /** Total del mes en la moneda del panel: lo que está en esa moneda va tal cual; lo otro se convierte. */
+  /** Total del mes en la moneda del panel: lo que está en esa moneda va tal cual; lo otro se convierte con el dólar
+   *  de hoy, igual que el patrimonio (US$ 50 son siempre US$ 50; en pesos valen según el dólar, y al revés). */
   function totalMesEn(tipo, mes, moneda) {
     var s = 0;
     data.transactions.forEach(function (t) {
       if (t.type !== tipo || mesDe(t.date) !== mes || !enFiltro(t)) return;
       var mt = monedaTx(t);
       if (mt === moneda) s += t.amount;
-      else s += moneda === "USD" ? t.amount / data.usdRate : t.amount * cotizTx(t);
+      else s += convertir(t.amount, mt, moneda);
     });
     return s;
   }
 
   function textoDolar() {
-    var t = "dólar " + (data.usdAuto ? nombreDolar(data.usdAuto).toLowerCase() + " " : "") + "$" + numero(data.usdRate, 2, true);
+    var t = "dólar " + (data.usdAuto ? nombreDolarMin(data.usdAuto) + " " : "") + "$" + numero(data.usdRate, 2, true);
     return t;
   }
 
@@ -737,7 +740,7 @@
     // Las compras/ventas de dólares se ven en la lista (no suman a gastos ni a ingresos).
     var cambios = (data.exchanges || []).filter(function (x) {
       if (!cuentaEnFiltro(x.fromId) && !cuentaEnFiltro(x.toId)) return false;
-      if (q) return normalizar((x.type === "COMPRA" ? "compra de dolares" : "venta de dolares") + " divisas " + ((cuenta(x.fromId) || {}).name || "") + " " + ((cuenta(x.toId) || {}).name || "")).indexOf(q) >= 0;
+      if (q) return normalizar((x.type === "COMPRA" ? "compra de dolares" : "venta de dolares") + " divisas " + nombreLado(x.fromId) + " " + nombreLado(x.toId)).indexOf(q) >= 0;
       return mesDe(x.date) === act.mes;
     });
     return mezclar(txs, cambios);
@@ -977,7 +980,7 @@
       '<div class="kpi"><div class="valor">' + plata(d.dolares, "USD") + "</div></div>" +
       '<div class="clave"><span>Pagaste en promedio</span><span>$' + numero(d.costo / d.dolares, 2, true) + " por dólar</span></div>" +
       '<div class="clave"><span>Te costaron</span><span>' + plata(d.costo) + "</span></div>" +
-      '<div class="clave"><span>Hoy valen (dólar ' + nombreDolar(casa).toLowerCase() + " $" + numero(data.usdRate, 2, true) + ")</span><span>" + plata(valor) + "</span></div>" +
+      '<div class="clave"><span>Hoy valen (dólar ' + nombreDolarMin(casa) + " $" + numero(data.usdRate, 2, true) + ")</span><span>" + plata(valor) + "</span></div>" +
       '<div class="clave"><span>' + (gana ? "Ganancia" : "Pérdida") + '</span><span class="' + (gana ? "ingreso" : "gasto") + '">' + plata(gan, "ARS", true) + " (" + (pct >= 0 ? "+" : "") + numero(pct, 1, false) + "%)</span></div>" +
       '<div class="chico" style="margin-top:12px">Lo que pagaste y lo que valen, mes a mes</div><div id="graficoDolares" class="chico" style="margin-top:6px">Cargando el gráfico…</div></div>';
     setTimeout(function () { dibujarGraficoDolares(casa); }, 0);
@@ -1056,7 +1059,7 @@
       '<div class="chips">' + DOLARES.map(function (o) {
         return '<button class="chip' + ((data.usdAuto || "") === o[0] ? " sel" : "") + '" data-acc="dolarTipo" data-casa="' + o[0] + '">' + o[1] + "</button>";
       }).join("") + "</div>" +
-      (data.usdAuto ? '<div class="clave" style="margin-top:12px"><span>Dólar ' + nombreDolar(data.usdAuto).toLowerCase() + '</span><span>$' + numero(data.usdRate, 2, true) + "</span></div>" +
+      (data.usdAuto ? '<div class="clave" style="margin-top:12px"><span>Dólar ' + nombreDolarMin(data.usdAuto) + '</span><span>$' + numero(data.usdRate, 2, true) + "</span></div>" +
         '<div class="muy-chico">' + (data.usdUpdated ? "Actualizado " + fechaLarga(data.usdUpdated.slice(0, 10)) + " " + new Date(data.usdUpdated).toTimeString().slice(0, 5) : "Todavía no se actualizó") + "</div>" +
         '<button class="btn suave" data-acc="dolarAhora">Actualizar ahora</button>'
         : '<label class="campo"><span>Pesos por dólar</span><input id="usd" inputmode="decimal" value="' + esc(plano(data.usdRate)) + '"></label><button class="btn" data-acc="guardarUsd">Guardar cotización</button>') +
@@ -1400,6 +1403,7 @@
         (r.faltan ? '<div class="muy-chico" style="color:var(--warning)">' + r.faltan + " movimientos no tienen IPC para su mes y se tomaron sin ajustar.</div>" : "") +
         (!(data.portfolioValue > 0) ? '<div class="muy-chico" style="color:var(--warning);margin-top:4px">Cargá el valor actual de la cartera (tarjeta de arriba) para que el cálculo tenga sentido.</div>' : "") + "</div>";
     }
+    h += tarjetaDolaresInv();
     h += '<div class="entre"><h2>Aportes y retiros</h2><span class="chico">' + nMovs(lista.length) + "</span></div>";
     h += '<div class="lista">' + (lista.length ? lista.map(function (f) {
       var col = COLOR_INVERSION[f.category] || "#8B95A1", aporte = f.kind === "APORTE";
@@ -1411,6 +1415,28 @@
       "Con esos flujos y el valor actual se busca la tasa anual que los iguala (XIRR): con montos nominales da el rendimiento nominal; con pesos de hoy, el real. " +
       "Los ingresos y gastos no entran acá. Con pocos meses de datos la tasa anualizada puede verse exagerada.</div></div>";
     h += '<button class="fab" data-acc="invNuevo">' + ICON.mas + "Nuevo aporte</button>";
+    return h;
+  }
+
+  /** Dólares que se mandaron a Inversiones desde Divisas: cuánto hay, lo que costaron, lo que valen hoy y los pesos para invertir. */
+  function tarjetaDolaresInv() {
+    var dv = divisasInversion(), tiene = dv.dolares > 0.005;
+    var h = '<h2>Dólares</h2><div class="tarjeta">';
+    if (!dv.ops) h += '<div class="chico">Cuando compres dólares con <b>Divisas</b> podés mandarlos acá: se guardan con la cotización de la compra y ves si ganás o perdés.</div>';
+    else {
+      var valor = dv.dolares * data.usdRate, gan = valor - dv.costo;
+      h += '<div class="entre" style="align-items:flex-start"><div class="kpi"><div class="chico">Tenés</div><div class="valor">' + plata(dv.dolares, "USD") + "</div></div>" +
+        (tiene ? '<div class="kpi" style="text-align:right"><div class="chico">Hoy valen</div><div class="valor">' + plata(valor) + '</div><div class="muy-chico ' + (gan >= 0 ? "ingreso" : "gasto") + '">' + plata(gan, "ARS", true) + "</div></div>" : "") + "</div>" +
+        '<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:6px">' +
+        (tiene ? '<div class="clave"><span>Te costaron</span><span>' + plata(dv.costo) + " · $" + numero(dv.costo / dv.dolares, 2, true) + " c/u</span></div>" +
+          '<div class="clave"><span>Dólar de hoy</span><span>' + nombreDolar(data.usdAuto || "") + " $" + numero(data.usdRate, 2, true) + "</span></div>" : "") +
+        '<div class="clave"><span>Pesos para invertir</span><span>' + plata(dv.pesos) + "</span></div>" +
+        (dv.ventas ? '<div class="clave"><span>Lo que dejaron tus ventas</span><span class="' + (dv.ganancia >= 0 ? "ingreso" : "gasto") + '">' + plata(dv.ganancia, "ARS", true) + "</span></div>" : "") + "</div>";
+    }
+    h += (tiene ? '<div class="dos" style="gap:8px"><button class="btn suave" data-acc="invComprar">Comprar</button><button class="btn suave" data-acc="invVender">Vender</button></div>'
+      : '<button class="btn suave" data-acc="invComprar">Comprar dólares</button>') + "</div>";
+    var ops = (data.exchanges || []).filter(function (x) { return x.fromId === INV || x.toId === INV; });
+    if (ops.length) h += '<div class="lista" style="margin-top:12px">' + ops.map(function (x) { return filaCambio(x, true); }).join("") + "</div>";
     return h;
   }
 
@@ -1660,7 +1686,7 @@
     function mostrarCotiz(hoja) {
       var c = hoja.querySelector("#hCotiz");
       if (c) c.textContent = st.cotizEstado === "buscando" ? "Buscando la cotización…" : st.cotizEstado === "error" ? "No se pudo traer la cotización (sin conexión). Elegí Manual y cargala a mano." :
-        st.cotiz ? "Dólar " + nombreDolar(st.casa).toLowerCase() + ": $" + numero(st.cotiz, 2, true) + (st.cotizFecha && st.cotizFecha !== st.fecha ? " (del " + fechaLarga(st.cotizFecha) + ", último día hábil)" : "") : "";
+        st.cotiz ? "Dólar " + nombreDolarMin(st.casa) + ": $" + numero(st.cotiz, 2, true) + (st.cotizFecha && st.cotizFecha !== st.fecha ? " (del " + fechaLarga(st.cotizFecha) + ", último día hábil)" : "") : "";
       var e = hoja.querySelector("#hEquiv"), v = leerMonto(st.monto), k = cotizActual(), a = cuenta(st.cuenta);
       if (!e) return;
       if (!(v > 0) || !(k > 0)) { e.textContent = ""; return; }
@@ -1853,7 +1879,7 @@
       '<div style="font-weight:600;margin-top:10px">' + esc(t.name) + '</div><div style="font-size:34px;font-weight:800;letter-spacing:-1px" class="' + (gasto ? "" : "ingreso") + '">' + plata(gasto ? -t.amount : t.amount, mon, !gasto) + "</div></div>";
     h += '<div style="margin-top:14px"><div class="clave"><span>Tipo</span><span>' + (gasto ? "Gasto" : "Ingreso") + '</span></div><div class="clave"><span>Categoría</span><span>' + esc(t.category) + "</span></div>" +
       '<div class="clave"><span>Cuenta</span><span>' + esc(a ? a.name : "—") + '</span></div><div class="clave"><span>Fecha</span><span>' + fechaLarga(t.date) + "</span></div>" +
-      (mon === "USD" || (a && !esMixta(a) && a.currency !== mon) ? '<div class="clave"><span>Cotización</span><span>' + (t.rateSource && t.rateSource !== "manual" ? "Dólar " + nombreDolar(t.rateSource).toLowerCase() + " " : "") + "$" + numero(cotizTx(t), 2, true) + "</span></div>" +
+      (mon === "USD" || (a && !esMixta(a) && a.currency !== mon) ? '<div class="clave"><span>Cotización</span><span>' + (t.rateSource && t.rateSource !== "manual" ? "Dólar " + nombreDolarMin(t.rateSource) + " " : "") + "$" + numero(cotizTx(t), 2, true) + "</span></div>" +
         '<div class="clave"><span>En pesos</span><span>' + plata(montoPesos(t)) + "</span></div>" : "") +
       (t.comment ? '<div class="clave"><span>Comentario</span><span>' + esc(t.comment) + "</span></div>" : "") + "</div>";
     if (t.items && t.items.length) {
@@ -1923,7 +1949,7 @@
     function cotiz() { return st.casa ? st.cotiz : leerMonto(st.cotizManual); }
     function mostrar() {
       var c = hoja().querySelector("#tCotiz");
-      if (c) c.textContent = st.estado === "buscando" ? "Buscando la cotización…" : st.estado === "error" ? "Sin conexión: elegí Manual." : st.cotiz ? "Dólar " + nombreDolar(st.casa).toLowerCase() + " de hoy: $" + numero(st.cotiz, 2, true) : "";
+      if (c) c.textContent = st.estado === "buscando" ? "Buscando la cotización…" : st.estado === "error" ? "Sin conexión: elegí Manual." : st.cotiz ? "Dólar " + nombreDolarMin(st.casa) + " de hoy: $" + numero(st.cotiz, 2, true) : "";
       var v = leerMonto(hoja().querySelector("#tMonto").value), k = cotiz(), conv = hoja().querySelector("#tConv");
       if (!(v > 0)) { conv.textContent = ""; return; }
       if (st.monDe === st.monA) { conv.textContent = "Llegan " + plata(v, st.monA) + " a " + cuenta(st.a).name; return; }
@@ -1970,59 +1996,128 @@
     if (a) sumarSaldo(a, compra ? "USD" : "ARS", signo * (compra ? x.usd : x.pesos));
   }
 
-  function hojaDivisas() {
+  // Inversiones como origen o destino de una operación de divisas (fromId/toId = "INV"): ahí quedan los dólares
+  // comprados, con la cotización de la compra, y los pesos de una venta, "disponibles para invertir".
+  // No suman al saldo de las cuentas ni al patrimonio del inicio.
+  var INV = "INV";
+  function nombreLado(id) { if (id === INV) return "Inversiones"; var a = cuenta(id); return a ? a.name : "—"; }
+  /** Dólares y pesos que hay en Inversiones, el costo de esos dólares (promedio) y lo que dejó cada venta
+   *  contra ese costo. sin: id de una operación a dejar afuera (para saber si se puede borrar). */
+  function divisasInversion(sin) {
+    var ops = (data.exchanges || []).filter(function (x) { return x.id !== sin && (x.fromId === INV || x.toId === INV); })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : momento(a.id) - momento(b.id); });
+    var r = { dolares: 0, costo: 0, pesos: 0, ganancia: 0, ventas: 0, falta: false, resultado: {}, ops: ops.length };
+    ops.forEach(function (x) {
+      if (x.type === "COMPRA") {
+        if (x.fromId === INV) { if (x.pesos > r.pesos + 0.005) r.falta = true; r.pesos -= x.pesos; }
+        if (x.toId === INV) { r.dolares += x.usd; r.costo += x.pesos; }
+      } else {
+        if (x.fromId === INV) {
+          if (x.usd > r.dolares + 0.005) r.falta = true;
+          var sale = Math.min(x.usd, r.dolares), c = r.dolares > 0 ? r.costo / r.dolares * sale : 0;
+          r.resultado[x.id] = x.pesos - c; r.ganancia += x.pesos - c; r.ventas++;
+          r.costo -= c; r.dolares -= sale;
+        }
+        if (x.toId === INV) r.pesos += x.pesos;
+      }
+    });
+    r.dolares = r2(r.dolares); r.pesos = r2(r.pesos); r.costo = r2(r.costo);
+    return r;
+  }
+
+  /**
+   * Comprar o vender dólares. Adónde va lo que recibís:
+   * - Compra pagando desde una cuenta solo en pesos: a Inversiones, salvo que haya una cuenta en dólares (ahí pregunta).
+   * - Compra pagando desde una mixta: pregunta, a la cuenta (su parte en dólares u otra con dólares) o a Inversiones.
+   * - Venta desde una mixta: los pesos van a una cuenta (por defecto, la misma).
+   * - Venta desde una cuenta en dólares: pregunta, a una cuenta con pesos o a Inversiones (pesos para invertir).
+   * - Venta desde Inversiones (siempre se puede, si hay dólares): a una cuenta con pesos, nunca a una solo en dólares.
+   * pre: {tipo, de} para abrirla ya elegida (por ejemplo, "Vender" desde Inversiones).
+   */
+  function hojaDivisas(pre) {
+    pre = pre || {};
+    var inv = divisasInversion(), INVC = { id: INV, name: "Inversiones" };
     var conPesos = data.accounts.filter(aceptaPesos), conDolares = data.accounts.filter(aceptaDolares);
-    if (!conDolares.length) {
-      abrirHoja('<h3>Divisas</h3><div class="chico">Para comprar o vender dólares necesitás una cuenta en dólares o una mixta (pesos y dólares).</div><button class="btn" data-z="crear">Crear cuenta en dólares</button>', function (hoja) {
-        hoja.onclick = function (e) { if (e.target.closest && e.target.closest("[data-z]")) hojaCuenta(null); };
-      });
-      return;
-    }
+    var soloDolares = data.accounts.filter(function (a) { return a.currency === "USD"; });
+    function disp(id, m) { if (id === INV) return m === "USD" ? inv.dolares : inv.pesos; var a = cuenta(id); return a ? saldo(a, m) : 0; }
     // Si no hay pesos para comprar pero sí dólares, arranca en "Vender dólares".
-    var hayPesos = conPesos.some(function (a) { return saldo(a, "ARS") > 0.005; }), hayDolares = conDolares.some(function (a) { return saldo(a, "USD") > 0.005; });
-    var st = { tipo: !hayPesos && hayDolares ? "VENTA" : "COMPRA", de: null, a: null, usd: "", casa: data.usdAuto || "oficial", cotiz: null, cotizFecha: null, manual: "", estado: "", fecha: hoy() };
-    function cuentasDe() { return st.tipo === "COMPRA" ? conPesos : conDolares; }
-    function cuentasA() { return st.tipo === "COMPRA" ? conDolares : conPesos; }
+    var hayPesos = conPesos.some(function (a) { return saldo(a, "ARS") > 0.005; }) || inv.pesos > 0.005;
+    var hayDolares = conDolares.some(function (a) { return saldo(a, "USD") > 0.005; }) || inv.dolares > 0.005;
+    var st = { tipo: pre.tipo || (!hayPesos && hayDolares ? "VENTA" : "COMPRA"), de: pre.de || null, a: null, destino: null, usd: "", casa: data.usdAuto === "" ? "" : data.usdAuto || "oficial", cotiz: null, cotizFecha: null, tc: data.usdAuto === "" && data.usdRate > 0 ? plano(data.usdRate) : "", tocado: false, estado: "", fecha: hoy() };
+    // tc: el TC que se usa (lo que dice el campo "Pesos por dólar"). Al elegir Oficial, Blue, etc. se completa solo con la
+    // cotización de ese día; si el usuario lo cambia a mano (tocado), queda el suyo y la cotización buscada solo se muestra.
+    /** De dónde sale la plata: las cuentas con esa moneda y, si tiene, Inversiones. */
+    function cuentasDe() {
+      var compra = st.tipo === "COMPRA", l = compra ? conPesos : conDolares;
+      return disp(INV, compra ? "ARS" : "USD") > 0.005 ? l.concat([INVC]) : l;
+    }
+    /** Adónde puede ir lo que recibís: cuentas y si Inversiones es una opción. */
+    function destinos() {
+      var de = st.de, a = cuenta(de);
+      if (st.tipo === "COMPRA") {
+        if (de === INV) return { cuentas: [], inv: true };
+        return { cuentas: esMixta(a) ? [a].concat(conDolares.filter(function (x) { return x.id !== de; })) : soloDolares, inv: true };
+      }
+      var p = (esMixta(a) ? [a] : []).concat(conPesos.filter(function (x) { return x.id !== de; }));
+      return { cuentas: p, inv: de !== INV && !esMixta(a) };
+    }
     function elegirCuentas() {
-      var de = cuentasDe(), a = cuentasA(), mon = st.tipo === "COMPRA" ? "ARS" : "USD";
+      var de = cuentasDe(), mon = st.tipo === "COMPRA" ? "ARS" : "USD";
       if (!de.some(function (x) { return x.id === st.de; })) {
         // Por defecto, la cuenta que tiene esa moneda (la predeterminada si tiene; si no, la que más tiene).
-        var con = de.filter(function (x) { return saldo(x, mon) > 0.005; }).sort(function (p, q) { return saldo(q, mon) - saldo(p, mon); });
+        var con = de.filter(function (x) { return disp(x.id, mon) > 0.005; }).sort(function (p, q) { return disp(q.id, mon) - disp(p.id, mon); });
         st.de = ((con.filter(function (x) { return x["default"]; })[0]) || con[0] || de[0] || {}).id;
-        st.aTocado = false;
+        st.destino = null;
       }
-      if (!st.aTocado || !a.some(function (x) { return x.id === st.a; })) {
-        // Si sale de una mixta, por defecto va a la misma (de su parte en una moneda a la otra).
-        var misma = esMixta(cuenta(st.de)) ? a.filter(function (x) { return x.id === st.de; })[0] : null;
-        st.a = (misma || a.filter(function (x) { return x.id !== st.de && x["default"]; })[0] || a.filter(function (x) { return x.id !== st.de; })[0] || a[0] || {}).id;
-      }
+      var d = destinos();
+      if (!d.cuentas.some(function (x) { return x.id === st.a; })) st.a = (d.cuentas[0] || {}).id;
+      // Con una sola posibilidad no pregunta; con las dos, pregunta y no hay ninguna marcada de entrada.
+      if (!d.cuentas.length) st.destino = d.inv ? "INV" : null;
+      else if (!d.inv) st.destino = "CUENTA";
+      else if (st.destino !== "CUENTA" && st.destino !== "INV") st.destino = null;
     }
+    function hacia() { return st.destino === "INV" ? INV : st.destino === "CUENTA" ? st.a : null; }
     function lado() { return st.tipo === "COMPRA" ? "venta" : "compra"; }
-    function cotiz() { return st.casa ? st.cotiz : leerMonto(st.manual); }
+    function cotiz() { return leerMonto(st.tc); }
+    function textoLado(a) {
+      if (a.id !== INV) return textoSaldo(a);
+      return st.tipo === "COMPRA" ? plata(inv.pesos) + " para invertir" : plata(inv.dolares, "USD");
+    }
     function opciones(lista, sel) {
-      return lista.map(function (a) { return '<option value="' + esc(a.id) + '"' + (a.id === sel ? " selected" : "") + ">" + esc(a.name) + " · " + textoSaldo(a) + "</option>"; }).join("");
+      return lista.map(function (a) { return '<option value="' + esc(a.id) + '"' + (a.id === sel ? " selected" : "") + ">" + esc(a.name) + " · " + textoLado(a) + "</option>"; }).join("");
     }
     function pintar() {
       elegirCuentas();
-      var compra = st.tipo === "COMPRA";
+      var compra = st.tipo === "COMPRA", d = destinos();
       var h = '<h3>Divisas</h3><div class="segmento"><button data-z="tipo" data-v="COMPRA" class="' + (compra ? "sel" : "") + '">Comprar dólares</button><button data-z="tipo" data-v="VENTA" class="' + (compra ? "" : "sel") + '">Vender dólares</button></div>';
-      var conSaldo = cuentasDe().filter(function (a) { return saldo(a, compra ? "ARS" : "USD") > 0.005; });
-      if (cuentasDe().length && !conSaldo.length) {
+      var conSaldo = cuentasDe().filter(function (a) { return disp(a.id, compra ? "ARS" : "USD") > 0.005; });
+      if (!conSaldo.length) {
         h += '<div class="chico" style="margin-top:14px">No tenés ' + (compra ? "pesos para comprar dólares" : "dólares para vender") + ". Así están tus cuentas:</div>" +
-          '<div class="detalle">' + data.accounts.map(function (a) { return '<div class="clave"><span>' + esc(a.name) + " (" + tipoCuenta(a) + ")</span><span>" + textoSaldo(a) + "</span></div>"; }).join("") + "</div>" +
+          '<div class="detalle">' + data.accounts.map(function (a) { return '<div class="clave"><span>' + esc(a.name) + " (" + tipoCuenta(a) + ")</span><span>" + textoSaldo(a) + "</span></div>"; }).join("") +
+          (inv.ops ? '<div class="clave"><span>Inversiones</span><span>' + plata(inv.pesos) + " · " + plata(inv.dolares, "USD") + "</span></div>" : "") + "</div>" +
           '<div class="muy-chico" style="margin-top:8px">' + (compra ? "Cargá pesos en una cuenta" : "Para tener dólares en una cuenta mixta, al cargar el ingreso tocá <b>US$ Dólares</b> (si no, se guarda en pesos). Si los cargaste en pesos por error, abrí ese movimiento, tocá Editar y cambialo a US$.") + "</div>";
         hojaAbierta.innerHTML = '<div class="asa"></div>' + h; hojaAbierta.onclick = alTocar; return;
       }
-      if (!cuentasDe().length || !cuentasA().length) {
-        h += '<div class="chico" style="margin-top:12px">Necesitás una cuenta con ' + (compra ? "pesos" : "dólares") + " para " + (compra ? "pagar" : "vender") + ".</div>";
+      if (!d.cuentas.length && !d.inv) {
+        h += '<div class="chico" style="margin-top:12px">Necesitás una cuenta en pesos o mixta para recibir los pesos.</div>';
         hojaAbierta.innerHTML = '<div class="asa"></div>' + h; hojaAbierta.onclick = alTocar; return;
       }
       h += '<div class="montoGrande"><div class="chico">Dólares que ' + (compra ? "comprás" : "vendés") + '</div><input id="zUsd" inputmode="decimal" placeholder="US$ 0" value="' + esc(st.usd) + '" autocomplete="off"></div>';
       h += '<label class="campo"><span>' + (compra ? "Pagás con (pesos de)" : "Salen los dólares de") + '</span><select id="zDe">' + opciones(cuentasDe(), st.de) + "</select></label>";
-      h += '<label class="campo"><span>' + (compra ? "Los dólares van a" : "Los pesos van a") + '</span><select id="zA">' + opciones(cuentasA(), st.a) + "</select></label>";
+      // Adónde van: se pregunta cuando se puede elegir entre una cuenta e Inversiones.
+      var queVa = compra ? "Los dólares" : "Los pesos";
+      if (d.cuentas.length && d.inv) {
+        h += '<div class="chico" style="margin:14px 4px 6px">¿Adónde van ' + queVa.toLowerCase() + '?</div><div class="segmento">' +
+          '<button data-z="destino" data-v="CUENTA" class="' + (st.destino === "CUENTA" ? "sel" : "") + '">A una cuenta</button>' +
+          '<button data-z="destino" data-v="INV" class="' + (st.destino === "INV" ? "sel" : "") + '">A Inversiones</button></div>';
+      }
+      if (st.destino === "CUENTA") h += '<label class="campo"><span>' + queVa + ' van a</span><select id="zA">' + opciones(d.cuentas, st.a) + "</select></label>";
+      else if (st.destino === "INV") h += '<div class="muy-chico" style="margin:8px 4px 0">' + (d.cuentas.length ? "" : queVa + " van a <b>Inversiones</b>. ") +
+        (compra ? "Se guardan con la cotización de esta compra y no suman al saldo de tus cuentas." : "Quedan como pesos disponibles para invertir.") + "</div>";
       h += '<div class="detalle"><div class="entre"><b style="font-size:14px">Dólar ' + (compra ? "(precio de venta)" : "(precio de compra)") + '</b><span class="muy-chico">' + fechaLarga(st.fecha) + "</span></div>" +
-        '<div class="chips" style="margin-top:8px">' + DOLARES.map(function (o) { return '<button class="chip' + (st.casa === o[0] ? " sel" : "") + '" data-z="casa" data-v="' + o[0] + '">' + o[1] + "</button>"; }).join("") + "</div>" +
-        (st.casa ? '<div class="chico" id="zCotiz" style="margin-top:8px"></div>' : '<label class="campo" style="background:var(--surface)"><span>Pesos por dólar</span><input id="zManual" inputmode="decimal" value="' + esc(st.manual) + '"></label>') + "</div>";
+        '<div class="chips" style="margin-top:8px">' + DOLARES.filter(function (o) { return o[0]; }).map(function (o) { return '<button class="chip' + (st.casa === o[0] ? " sel" : "") + '" data-z="casa" data-v="' + o[0] + '">' + o[1] + "</button>"; }).join("") + "</div>" +
+        '<label class="campo" style="background:var(--surface)"><span>Pesos por dólar (el precio al que ' + (compra ? "comprás" : "vendés") + ')</span><input id="zTc" inputmode="decimal" placeholder="$ 0" value="' + esc(st.tc) + '" autocomplete="off"></label>' +
+        (st.casa ? '<div class="muy-chico" id="zCotiz" style="margin-top:6px"></div>' : "") + "</div>";
       h += '<div class="chips" style="margin-top:12px"><button class="chip' + (st.fecha === hoy() ? " sel" : "") + '" data-z="fecha" data-v="' + hoy() + '">Hoy</button><button class="chip' + (st.fecha === sumarDias(hoy(), -1) ? " sel" : "") + '" data-z="fecha" data-v="' + sumarDias(hoy(), -1) + '">Ayer</button>' +
         '<label class="chip" style="position:relative">Otro día…<input id="zFecha" type="date" value="' + st.fecha + '" max="' + hoy() + '" style="position:absolute;inset:0;opacity:0;width:100%"></label></div>';
       h += '<div class="detalle" id="zResumen" style="margin-top:12px"></div><div class="error" id="zError"></div><button class="btn" id="zOk">' + (compra ? "Comprar dólares" : "Vender dólares") + "</button>";
@@ -2032,16 +2127,25 @@
     }
     function mostrar() {
       var hj = hojaAbierta, c = hj.querySelector("#zCotiz");
-      if (c) c.textContent = st.estado === "buscando" ? "Buscando la cotización…" : st.estado === "error" ? "Sin conexión: elegí Manual." :
-        st.cotiz ? "Dólar " + nombreDolar(st.casa).toLowerCase() + ": $" + numero(st.cotiz, 2, true) + (st.cotizFecha && st.cotizFecha !== st.fecha ? " (del " + fechaLarga(st.cotizFecha) + ")" : "") : "";
+      if (c) c.textContent = st.estado === "buscando" ? "Buscando la cotización…" : st.estado === "error" ? "Sin conexión: escribí el TC a mano." :
+        st.cotiz ? "Dólar " + nombreDolarMin(st.casa) + ": $" + numero(st.cotiz, 2, true) + (st.cotizFecha && st.cotizFecha !== st.fecha ? " (del " + fechaLarga(st.cotizFecha) + ")" : "") +
+          (st.tocado && Math.abs((cotiz() || 0) - st.cotiz) > 0.004 ? " · usás el tuyo" : "") : "";
+      // Si no lo cambió a mano, el campo muestra la cotización buscada.
+      var campo = hj.querySelector("#zTc");
+      if (campo && campo.value !== st.tc) campo.value = st.tc;
       var res = hj.querySelector("#zResumen"), v = leerMonto(st.usd), k = cotiz();
       if (!res) return;
       if (!(v > 0) || !(k > 0)) { res.innerHTML = '<span class="chico">Poné cuántos dólares y la cotización.</span>'; return; }
-      var compra = st.tipo === "COMPRA", de = cuenta(st.de), a = cuenta(st.a), pesos = v * k;
-      var disp = saldo(de, compra ? "ARS" : "USD"), falta = (compra ? pesos : v) > disp + 0.005;
-      res.innerHTML = '<div class="clave"><span>' + (compra ? "Pagás" : "Entregás") + '</span><span class="gasto">' + (compra ? plata(pesos) : plata(v, "USD")) + " de " + esc(de.name) + "</span></div>" +
-        '<div class="clave"><span>Recibís</span><span class="ingreso">' + (compra ? plata(v, "USD") : plata(pesos)) + " en " + esc(a.name) + "</span></div>" +
-        '<div class="muy-chico" style="' + (falta ? "color:var(--expense);font-weight:700" : "") + '">' + (falta ? "No alcanza: " : "Disponible: ") + plata(Math.max(0, disp), compra ? "ARS" : "USD") + " en " + esc(de.name) + "</div>";
+      var compra = st.tipo === "COMPRA", pesos = v * k, a = hacia();
+      var disponible = disp(st.de, compra ? "ARS" : "USD"), falta = (compra ? pesos : v) > disponible + 0.005;
+      res.innerHTML = '<div class="clave"><span>' + (compra ? "Pagás" : "Entregás") + '</span><span class="gasto">' + (compra ? plata(pesos) : plata(v, "USD")) + " de " + esc(nombreLado(st.de)) + "</span></div>" +
+        '<div class="clave"><span>Recibís</span><span class="ingreso">' + (compra ? plata(v, "USD") : plata(pesos)) + (a ? " en " + esc(nombreLado(a)) : "") + "</span></div>" +
+        // Al vender dólares de Inversiones, contra lo que costaron (costo promedio).
+        (!compra && st.de === INV && inv.dolares > 0 ? (function () {
+          var prom = inv.costo / inv.dolares, gan = pesos - Math.min(v, inv.dolares) * prom;
+          return '<div class="clave"><span>Contra lo que pagaste ($' + numero(prom, 2, true) + ")</span><span class=\"" + (gan >= 0 ? "ingreso" : "gasto") + '">' + plata(gan, "ARS", true) + "</span></div>";
+        })() : "") +
+        '<div class="muy-chico" style="' + (falta ? "color:var(--expense);font-weight:700" : "") + '">' + (falta ? "No alcanza: " : "Disponible: ") + plata(Math.max(0, disponible), compra ? "ARS" : "USD") + " en " + esc(nombreLado(st.de)) + "</div>";
       var ok = hojaAbierta.querySelector("#zOk");
       if (ok) ok.disabled = falta;
     }
@@ -2049,45 +2153,47 @@
       var casa = st.casa, fecha = st.fecha, l = lado();
       st.estado = "buscando"; mostrar();
       cotizacionDe(fecha, casa, l).then(function (x) {
-        if (st.casa === casa && st.fecha === fecha && lado() === l) { st.cotiz = r2(x.valor); st.cotizFecha = x.fecha; st.estado = ""; mostrar(); }
-      }).catch(function () { if (st.casa === casa) { st.estado = "error"; mostrar(); } });
+        if (st.casa === casa && st.fecha === fecha && lado() === l) { st.cotiz = r2(x.valor); st.cotizFecha = x.fecha; st.estado = ""; if (!st.tocado) st.tc = plano(st.cotiz); mostrar(); }
+      }).catch(function () { if (st.casa === casa && st.fecha === fecha && lado() === l) { st.estado = "error"; mostrar(); } });
     }
-    /** Botones de la hoja (Comprar/Vender, tipo de dólar, fecha): andan también cuando se muestra solo un aviso. */
+    /** Botones de la hoja (Comprar/Vender, adónde van, tipo de dólar, fecha): andan también cuando se muestra solo un aviso. */
     function alTocar(e) {
       var b = e.target.closest ? e.target.closest("[data-z]") : null;
       if (!b) return;
       var z = b.getAttribute("data-z"), v = b.getAttribute("data-v");
-      if (z === "tipo") { st.tipo = v; st.cotiz = null; st.de = null; st.aTocado = false; pintar(); }
-      else if (z === "casa") { st.casa = v; st.cotiz = null; pintar(); }
-      else if (z === "fecha") { st.fecha = v; st.cotiz = null; pintar(); }
+      if (z === "tipo") { st.tipo = v; st.cotiz = null; if (st.casa) { st.tc = ""; st.tocado = false; } st.de = null; st.destino = null; pintar(); }
+      else if (z === "destino") { st.destino = v; pintar(); }
+      else if (z === "casa") { st.casa = v; st.cotiz = null; if (v) { st.tc = ""; st.tocado = false; } pintar(); }
+      else if (z === "fecha") { st.fecha = v; st.cotiz = null; if (st.casa && !st.tocado) st.tc = ""; pintar(); }
     }
     function enganchar() {
       var hj = hojaAbierta;
       hj.querySelector("#zUsd").oninput = function (e) { st.usd = e.target.value; mostrar(); };
-      hj.querySelector("#zDe").onchange = function (e) { st.de = e.target.value; pintar(); };
-      hj.querySelector("#zA").onchange = function (e) { st.a = e.target.value; st.aTocado = true; mostrar(); };
-      hj.querySelector("#zFecha").onchange = function (e) { if (e.target.value) { st.fecha = e.target.value; st.cotiz = null; pintar(); } };
-      var man = hj.querySelector("#zManual");
-      if (man) man.oninput = function () { st.manual = man.value; mostrar(); };
+      hj.querySelector("#zDe").onchange = function (e) { st.de = e.target.value; st.destino = null; pintar(); };
+      var sa = hj.querySelector("#zA");
+      if (sa) sa.onchange = function (e) { st.a = e.target.value; mostrar(); };
+      hj.querySelector("#zFecha").onchange = function (e) { if (e.target.value) { st.fecha = e.target.value; st.cotiz = null; if (st.casa && !st.tocado) st.tc = ""; pintar(); } };
+      hj.querySelector("#zTc").oninput = function (e) { st.tc = e.target.value; st.tocado = true; mostrar(); };
       hj.onclick = alTocar;
       hj.querySelector("#zOk").onclick = function () {
-        var v = leerMonto(st.usd), k = cotiz(), err = hj.querySelector("#zError");
+        var v = leerMonto(st.usd), k = cotiz(), err = hj.querySelector("#zError"), a = hacia();
         if (!(v > 0)) { err.textContent = "Poné cuántos dólares."; return; }
+        if (!a) { err.textContent = "Elegí adónde van " + (st.tipo === "COMPRA" ? "los dólares" : "los pesos") + "."; return; }
         if (!(k > 0)) { err.textContent = st.estado === "buscando" ? "Esperá: se está buscando la cotización." : "Falta la cotización."; return; }
-        if (st.de === st.a && !esMixta(cuenta(st.de))) { err.textContent = "Elegí dos cuentas distintas."; return; }
-        var compra = st.tipo === "COMPRA", de = cuenta(st.de), pesos = r2(v * k);
-        var disponible = saldo(de, compra ? "ARS" : "USD"), necesita = compra ? pesos : v;
+        if (st.de === a && st.de !== INV && !esMixta(cuenta(st.de))) { err.textContent = "Elegí dos cuentas distintas."; return; }
+        var compra = st.tipo === "COMPRA", pesos = r2(v * k);
+        var disponible = disp(st.de, compra ? "ARS" : "USD"), necesita = compra ? pesos : v;
         if (disponible < necesita - 0.005) {
-          err.textContent = "No alcanza: en " + de.name + " hay " + plata(Math.max(0, disponible), compra ? "ARS" : "USD") + " y " + (compra ? "la compra necesita " : "querés vender ") + plata(necesita, compra ? "ARS" : "USD") + ".";
+          err.textContent = "No alcanza: en " + nombreLado(st.de) + " hay " + plata(Math.max(0, disponible), compra ? "ARS" : "USD") + " y " + (compra ? "la compra necesita " : "querés vender ") + plata(necesita, compra ? "ARS" : "USD") + ".";
           return;
         }
-        var x = { id: nuevoId("fx"), date: st.fecha, type: st.tipo, usd: r2(v), rate: r2(k), rateSource: st.casa || "manual", pesos: pesos, fromId: st.de, toId: st.a };
+        var x = { id: nuevoId("fx"), date: st.fecha, type: st.tipo, usd: r2(v), rate: r2(k), rateSource: st.casa && !st.tocado ? st.casa : "manual", pesos: pesos, fromId: st.de, toId: a };
         data.exchanges = data.exchanges || [];
         data.exchanges.unshift(x);
         data.exchanges.sort(function (p, q) { return p.date < q.date ? 1 : p.date > q.date ? -1 : 0; });
         cambiar(x, 1);
         guardar(); cerrarHoja(); render();
-        aviso((compra ? "Compraste " : "Vendiste ") + plata(x.usd, "USD") + " a $" + numero(x.rate, 2, true) + ".");
+        aviso((compra ? "Compraste " : "Vendiste ") + plata(x.usd, "USD") + " a $" + numero(x.rate, 2, true) + (a === INV ? (compra ? ": quedaron en Inversiones." : ": los pesos quedaron en Inversiones.") : "."));
       };
     }
     abrirHoja("");
@@ -2095,33 +2201,76 @@
   }
 
   function filaCambio(x, mostrarFecha) {
-    var compra = x.type === "COMPRA", de = cuenta(x.fromId), a = cuenta(x.toId);
+    var compra = x.type === "COMPRA";
     return '<button class="mov" data-acc="cambio" data-id="' + esc(x.id) + '"><span class="icono" style="background:var(--pcont);color:var(--primary)">' + ICON.divisas + "</span>" +
-      '<span class="txt"><div class="nom">' + (compra ? "Compra de dólares" : "Venta de dólares") + '</div><div class="sub">' + esc(de ? de.name : "—") + " → " + esc(a ? a.name : "—") + " · $" + numero(x.rate, 2, true) + "</div></span>" +
+      '<span class="txt"><div class="nom">' + (compra ? "Compra de dólares" : "Venta de dólares") + '</div><div class="sub">' + esc(nombreLado(x.fromId)) + " → " + esc(nombreLado(x.toId)) + " · $" + numero(x.rate, 2, true) + "</div></span>" +
       '<span class="der"><div class="m ' + (compra ? "ingreso" : "gasto") + '">' + plata(compra ? x.usd : -x.usd, "USD", compra) + '</div><div class="muy-chico">' + plata(compra ? -x.pesos : x.pesos, "ARS", !compra) + (mostrarFecha ? " · " + fechaCorta(x.date) : "") + "</div></span></button>";
+  }
+
+  /**
+   * Corrige el TC de una operación guardada: los dólares quedan igual y se recalculan los pesos (y con eso los saldos
+   * y, si toca Inversiones, el costo y la ganancia). Devuelve un mensaje si no se puede; en ese caso no cambia nada.
+   */
+  function corregirTC(x, tc) {
+    if (!(tc > 0)) return "Poné un TC mayor a cero.";
+    var antes = { rate: x.rate, pesos: x.pesos, rateSource: x.rateSource }, compra = x.type === "COMPRA";
+    // Saldos en pesos de la cuenta que paga (compra) o que recibe (venta), para no dejarla en negativo por la corrección.
+    var idPesos = compra ? x.fromId : x.toId, cta = cuenta(idPesos), saldoAntes = cta ? saldo(cta, "ARS") : 0;
+    cambiar(x, -1);
+    x.rate = r2(tc); x.pesos = r2(x.usd * tc); x.rateSource = "manual";
+    cambiar(x, 1);
+    var err = null;
+    if (cta && saldo(cta, "ARS") < -0.005 && saldo(cta, "ARS") < saldoAntes) err = "No alcanza: " + cta.name + " quedaría en " + plata(saldo(cta, "ARS")) + ".";
+    else if ((x.fromId === INV || x.toId === INV) && divisasInversion().falta) err = "No se puede: los pesos para invertir de esta venta ya se usaron en otra operación.";
+    if (err) { cambiar(x, -1); x.rate = antes.rate; x.pesos = antes.pesos; x.rateSource = antes.rateSource; cambiar(x, 1); }
+    return err;
   }
 
   function hojaCambio(id) {
     var x = (data.exchanges || []).filter(function (y) { return y.id === id; })[0];
     if (!x) return;
-    var compra = x.type === "COMPRA", de = cuenta(x.fromId), a = cuenta(x.toId);
-    var h = "<h3>" + (compra ? "Compra de dólares" : "Venta de dólares") + "</h3>" +
-      '<div class="clave"><span>Dólares</span><span>' + plata(x.usd, "USD") + '</span></div><div class="clave"><span>Pesos</span><span>' + plata(x.pesos) + "</span></div>" +
-      '<div class="clave"><span>Cotización</span><span>' + (x.rateSource !== "manual" ? "Dólar " + nombreDolar(x.rateSource).toLowerCase() + " " : "") + "$" + numero(x.rate, 2, true) + "</span></div>" +
-      '<div class="clave"><span>' + (compra ? "Pagaste con" : "Salieron de") + "</span><span>" + esc(de ? de.name : "—") + '</span></div><div class="clave"><span>' + (compra ? "Los dólares fueron a" : "Los pesos fueron a") + "</span><span>" + esc(a ? a.name : "—") + "</span></div>" +
-      '<div class="clave"><span>Fecha</span><span>' + fechaLarga(x.date) + "</span></div>" +
-      '<div class="clave"><span>Hoy valen</span><span>' + plata(x.usd * data.usdRate) + " (" + plata(x.usd * data.usdRate - x.pesos, "ARS", true) + ")</span></div>" +
-      '<button class="btn peligro" data-z="borrar">Borrar operación</button>';
-    abrirHoja(h, function (hoja) {
+    var compra = x.type === "COMPRA";
+    function html() {
+      var inv = divisasInversion(), gan = inv.resultado[x.id];
+      return '<div class="asa"></div><h3>' + (compra ? "Compra de dólares" : "Venta de dólares") + "</h3>" +
+        '<div class="clave"><span>Dólares</span><span>' + plata(x.usd, "USD") + "</span></div>" +
+        // El TC se cambia acá mismo (por ejemplo, si el banco te lo dio a otro precio): los dólares quedan igual y se recalculan los pesos.
+        '<label class="campo"><span>TC, pesos por dólar' + (x.rateSource !== "manual" ? " (dólar " + nombreDolarMin(x.rateSource) + ")" : "") + '</span><input id="cxTc" inputmode="decimal" enterkeyhint="done" value="' + esc(plano(x.rate)) + '" autocomplete="off"></label>' +
+        '<div class="error" id="cxError"></div>' +
+        '<div class="clave"><span>Pesos</span><span id="cxPesos">' + plata(x.pesos) + "</span></div>" +
+        '<div class="clave"><span>' + (compra ? "Pagaste con" : "Salieron de") + "</span><span>" + esc(nombreLado(x.fromId)) + '</span></div><div class="clave"><span>' + (compra ? "Los dólares fueron a" : "Los pesos fueron a") + "</span><span>" + esc(nombreLado(x.toId)) + "</span></div>" +
+        '<div class="clave"><span>Fecha</span><span>' + fechaLarga(x.date) + "</span></div>" +
+        (compra ? '<div class="clave"><span>Hoy valen</span><span>' + plata(x.usd * data.usdRate) + " (" + plata(x.usd * data.usdRate - x.pesos, "ARS", true) + ")</span></div>" :
+          gan != null ? '<div class="clave"><span>Contra lo que pagaste</span><span class="' + (gan >= 0 ? "ingreso" : "gasto") + '">' + plata(gan, "ARS", true) + "</span></div>" : "") +
+        '<button class="btn peligro" data-z="borrar">Borrar operación</button>';
+    }
+    function montar(hoja) {
+      hoja.innerHTML = html();
+      var campo = hoja.querySelector("#cxTc"), err = hoja.querySelector("#cxError");
+      // Mientras escribe, muestra los pesos que van a quedar; al salir del campo (o con Enter) se guarda.
+      campo.oninput = function () { var tc = leerMonto(campo.value); err.textContent = ""; hoja.querySelector("#cxPesos").textContent = tc > 0 ? plata(r2(x.usd * tc)) : "—"; };
+      campo.onkeydown = function (e) { if (e.key === "Enter") campo.blur(); };
+      campo.onchange = function () {
+        var tc = leerMonto(campo.value);
+        if (tc > 0 && Math.abs(tc - x.rate) < 0.005) return;
+        var e = corregirTC(x, tc);
+        if (e) { err.textContent = e; campo.value = plano(x.rate); hoja.querySelector("#cxPesos").textContent = plata(x.pesos); return; }
+        guardar(); render(); montar(hoja); aviso("TC guardado: $" + numero(x.rate, 2, true) + ". Siguen siendo " + plata(x.usd, "USD") + ".");
+      };
       hoja.onclick = function (e) {
         if (!(e.target.closest && e.target.closest('[data-z="borrar"]'))) return;
-        if (!confirm("¿Borrar esta " + (compra ? "compra" : "venta") + "? Los saldos de las cuentas vuelven a como estaban.")) return;
+        // Si lo que entró a Inversiones ya se usó en otra operación, primero hay que borrar esa.
+        if ((x.toId === INV || x.fromId === INV) && divisasInversion(x.id).falta) { aviso("No se puede borrar: lo que entró a Inversiones con esta operación ya se usó en otra. Borrá esa primero."); return; }
+        if (!confirm("¿Borrar esta " + (compra ? "compra" : "venta") + "? Los saldos vuelven a como estaban.")) return;
         cambiar(x, -1);
         data.exchanges = data.exchanges.filter(function (y) { return y.id !== x.id; });
         guardar(); cerrarHoja(); render(); aviso("Operación borrada.");
       };
-    });
+    }
+    abrirHoja("", montar);
   }
+
+
 
   // ---------- Hoja: cuenta ----------
 
@@ -2310,7 +2459,7 @@
         data.usdUpdated = new Date().toISOString();
         guardar();
         if (!hojaAbierta) render();
-        if (forzar) aviso("Dólar " + nombreDolar(data.usdAuto).toLowerCase() + " actualizado: $" + numero(v, 2, true));
+        if (forzar) aviso("Dólar " + nombreDolarMin(data.usdAuto) + " actualizado: $" + numero(v, 2, true));
       })
       .catch(function () { if (forzar) aviso("No se pudo actualizar el dólar. Revisá la conexión."); })
       .then(function () { dolarPedido = null; });
@@ -2923,6 +3072,8 @@
       delete data.ipcOverrides[b.getAttribute("data-m")]; guardar(); render();
     }
     else if (acc === "invNuevo") hojaInversion();
+    else if (acc === "invComprar") hojaDivisas({ tipo: "COMPRA" });
+    else if (acc === "invVender") hojaDivisas({ tipo: "VENTA", de: INV });
     else if (acc === "invValor") hojaValorCartera();
     else if (acc === "invDetalle") hojaDetalleInversion(b.getAttribute("data-id"));
     else if (acc === "tema") { data.themeMode = b.getAttribute("data-modo"); guardar(); render(); }
