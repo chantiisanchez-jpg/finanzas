@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "10/12 22:51";
+  var VERSION = "10/12 23:01";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -231,14 +231,24 @@
   function ponerSaldo(a, m, v) { if (esMixta(a) && m === "USD") a.balanceUsd = r2(v); else a.balance = r2(v); }
   function textoSaldo(a) { return esMixta(a) ? plata(a.balance) + " · " + plata(a.balanceUsd || 0, "USD") : plata(a.balance, a.currency); }
   function tipoCuenta(a) { return esMixta(a) ? "Mixta (pesos y dólares)" : a.currency === "USD" ? "Dólares" : "Pesos"; }
-  /** Pesos y dólares reales de todas las cuentas que cuentan para el patrimonio. */
-  function tenencias() {
-    var p = 0, d = 0;
+  /** Lo que hay en Inversiones: los dólares y los pesos para invertir (de Divisas) y el valor de la cartera (los demás aportes). */
+  function tenenciasInversion() {
+    var dv = divisasInversion(), cartera = data.portfolioValue > 0 ? data.portfolioValue : 0;
+    return { pesos: dv.pesos + cartera, dolares: dv.dolares };
+  }
+  /** Pesos y dólares reales del patrimonio: las cuentas que cuentan para el total más Inversiones (pedido del usuario,
+   *  10/12/2026), salvo que se destilde "Sumar Inversiones" en el panel (data.conInversiones = false).
+   *  inv trae aparte lo de Inversiones, para mostrarlo. */
+  function sumaInversiones() { return data.conInversiones !== false; }
+  function tenencias(soloCuentas) {
+    var p = 0, d = 0, inv = tenenciasInversion();
     data.accounts.forEach(function (a) {
       if (a.exclude) return;
       if (esMixta(a)) { p += a.balance; d += a.balanceUsd || 0; } else if (a.currency === "USD") d += a.balance; else p += a.balance;
     });
-    return { pesos: p, dolares: d };
+    // Inversiones va solo en "Todas las cuentas"; "Sin excluidas" es solo de cuentas (pedido del usuario).
+    var con = !soloCuentas && sumaInversiones();
+    return { pesos: p + (con ? inv.pesos : 0), dolares: d + (con ? inv.dolares : 0), inv: inv };
   }
   function cuenta(id) { for (var i = 0; i < data.accounts.length; i++) if (data.accounts[i].id === id) return data.accounts[i]; return null; }
   function cuentaPred() { for (var i = 0; i < data.accounts.length; i++) if (data.accounts[i]["default"]) return data.accounts[i]; return data.accounts[0]; }
@@ -686,7 +696,7 @@
     var pesos = 0, dolares = 0;
     if (actual) {
       if (esMixta(actual)) { pesos = actual.balance; dolares = actual.balanceUsd || 0; } else if (actual.currency === "USD") dolares = actual.balance; else pesos = actual.balance;
-    } else { var ten = tenencias(); pesos = ten.pesos; dolares = ten.dolares; }
+    } else { var ten = tenencias(act.cuenta !== "TODO"); pesos = ten.pesos; dolares = ten.dolares; var enInv = act.cuenta === "TODO" ? ten.inv : null; }
     var mon = monedaPanel();
     var total = mon === "USD" ? dolares + pesos / data.usdRate : pesos + dolares * data.usdRate;
     var mes = mesActual();
@@ -707,6 +717,10 @@
       // Debajo, lo que tenés de verdad en cada moneda: eso no cambia con el dólar.
       '<div class="monto">' + plata(total, mon) + "</div>" +
       (pesos && dolares ? '<div class="tenes"><span>' + plata(pesos) + "</span><span>" + plata(dolares, "USD") + "</span></div>" : "") +
+      // En "Todas", el patrimonio incluye Inversiones: se aclara cuánto es.
+      // En "Todas", se elige si el patrimonio suma Inversiones, y se ve cuánto es.
+      (enInv && (enInv.pesos > 0.005 || enInv.dolares > 0.005) ? '<label class="conInv"><input type="checkbox" data-acc="conInv"' + (sumaInversiones() ? " checked" : "") + "><span>Sumar Inversiones: " +
+        [enInv.dolares > 0.005 ? plata(enInv.dolares, "USD") : "", enInv.pesos > 0.005 ? plata(enInv.pesos) : ""].filter(Boolean).join(" y ") + "</span></label>" : "") +
       '<div style="opacity:.8;font-size:13px;margin-top:6px">' + (pesos && dolares ? (mon === "USD" ? "Los pesos" : "Los dólares") + " se convierten al " : "") + textoDolar() + "</div>" +
       '<div class="acciones"><button data-acc="nuevo" data-tipo="EXPENSE"><span class="c">' + ICON.gasto + "</span>Gasto</button>" +
       '<button data-acc="nuevo" data-tipo="INCOME"><span class="c">' + ICON.ingreso + "</span>Ingreso</button>" +
@@ -1496,7 +1510,7 @@
   }
 
   function hojaValorCartera() {
-    abrirHoja("<h3>Valor actual de la cartera</h3><div class=\"chico\">Cuánto vale hoy todo lo que tenés invertido (sumá el saldo de cada inversión).</div>" +
+    abrirHoja("<h3>Valor actual de la cartera</h3><div class=\"chico\">Cuánto vale hoy lo que tenés invertido en acciones, bonos, fondos, cripto y otras inversiones. Los dólares y los pesos para invertir de la tarjeta Dólares no van acá: se suman solos.</div>" +
       '<label class="campo"><span>Valor de hoy</span><input id="vcMonto" inputmode="decimal" value="' + (data.portfolioValue > 0 ? esc(plano(data.portfolioValue)) : "") + '" placeholder="$ 0"></label>' +
       '<div class="muy-chico">Se guarda con fecha de hoy (' + fechaLarga(hoy()) + ").</div><div class=\"error\" id=\"vcError\"></div><button class=\"btn\" id=\"vcGuardar\">Guardar</button>", function (hoja) {
         hoja.querySelector("#vcGuardar").onclick = function () {
@@ -2462,7 +2476,7 @@
     }
     var h = '<h3>Elegí la cuenta</h3><div class="chico">Lo que elijas se ve en el inicio y en Actividad, y lo nuevo se carga ahí. Para editar una cuenta, tocá el lápiz.</div>' +
       '<div class="lista" style="margin-top:12px;box-shadow:none;background:var(--variant)">' +
-      fila("TODO", ICON.billetera, "Todas las cuentas", "Patrimonio total", '<div class="m">' + plata(ten.pesos) + "</div>" + (ten.dolares ? '<div class="m">' + plata(ten.dolares, "USD") + "</div>" : ""), false) +
+      fila("TODO", ICON.billetera, "Todas las cuentas", "Patrimonio total" + (sumaInversiones() && (ten.inv.pesos > 0.005 || ten.inv.dolares > 0.005) ? ", con Inversiones" : ""), '<div class="m">' + plata(ten.pesos) + "</div>" + (ten.dolares ? '<div class="m">' + plata(ten.dolares, "USD") + "</div>" : ""), false) +
       (hayExcluidas ? fila("SIN_EXCL", ICON.billetera, "Sin excluidas", "Todas menos las que están fuera del total", "", false) : "") +
       data.accounts.map(function (a) {
         return fila(a.id, ICON.billetera, a.name, tipoCuenta(a) + (a["default"] ? " · Predeterminada" : "") + (a.exclude ? " · Fuera del total" : ""),
@@ -3115,6 +3129,7 @@
       delete data.ipcOverrides[b.getAttribute("data-m")]; guardar(); render();
     }
     else if (acc === "invNuevo") hojaInversion();
+    else if (acc === "conInv") { data.conInversiones = !!b.checked; guardar(); render(); }
     else if (acc === "invComprar") hojaDivisas({ tipo: "COMPRA" });
     else if (acc === "invVender") hojaDivisas({ tipo: "VENTA", de: INV });
     else if (acc === "invValor") hojaValorCartera();
