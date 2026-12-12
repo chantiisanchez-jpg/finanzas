@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 21:02";
+  var VERSION = "11/12 21:11";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -858,7 +858,7 @@
   }
 
   // ---------- Recurrentes (pedido del usuario, 11/12/2026) ----------
-  // Gastos e ingresos que se repiten todos los meses: un día fijo (el 5 de cada mes) o el N.º día hábil (el 3.er día
+  // Gastos e ingresos que se repiten todos los meses: un día fijo (el 5 de cada mes) o el N.º día hábil (el 3.º día
   // hábil). Se guardan en data.recurrentes y se cargan solos al abrir la app: los ingresos siempre; los gastos solo si
   // la cuenta tiene saldo, y si no, quedan pendientes y se reintentan la próxima vez. Al terminar se muestra un solo
   // resumen con todo lo que se cargó y lo que no (y una notificación, si el usuario la permitió).
@@ -886,19 +886,21 @@
   function fechaRecurrente(r, m) {
     var ult = diasDelMes(m);
     if (r.regla !== "HABIL") return m + "-" + String(Math.min(r.n, ult)).padStart(2, "0");
-    var cuenta = 0, f = null;
+    var cuenta = 0, f = null, ultHabil = null;
     for (var d = 1; d <= ult; d++) {
       f = m + "-" + String(d).padStart(2, "0");
-      if (esHabil(f) && ++cuenta === r.n) return f;
+      if (esHabil(f)) { ultHabil = f; if (++cuenta === r.n) return f; }
     }
-    return f;   // si el mes no tiene tantos días hábiles, el último día del mes
+    return ultHabil || f;   // si el mes no tiene tantos días hábiles, el último día hábil del mes
   }
   // Hora en que se carga y en que suenan sus recordatorios (pedido del usuario, 11/12/2026); antes era siempre a las 9.
   function horaRec(r) { return /^\d{2}:\d{2}$/.test(r.hora || "") ? r.hora : "09:00"; }
   // El recordatorio tiene su propia hora (pedido del usuario, 11/12/2026); si no se eligió, la del recurrente.
   function horaAviso(r) { return /^\d{2}:\d{2}$/.test(r.horaAviso || "") ? r.horaAviso : horaRec(r); }
   function ahoraHM() { var d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
-  function ordinal(n) { return n + (n === 1 || n === 3 ? ".er" : ".º"); }
+  // Los días hábiles, todos con el mismo símbolo: "1.º día hábil", "2.º día hábil"… (pedido del usuario, 11/12/2026;
+  // antes el 1 y el 3 salían "1.er" y "3.er").
+  function ordinal(n) { return n + ".º"; }
   function textoRegla(r, corto) { return r.regla === "HABIL" ? ordinal(r.n) + " día hábil" + (corto ? "" : " del mes") : "Día " + r.n + (corto ? "" : " de cada mes"); }
   /** Las fechas que ya tocaron y todavía no se cargaron, de la más vieja a la más nueva. */
   function pendientesRec(r) {
@@ -2456,7 +2458,8 @@
       h += '<label class="campo"><span>' + (gasto ? "Cuenta de débito" : "Cuenta de destino") + '</span><select id="rCuenta">' + data.accounts.map(function (a) {
         return '<option value="' + esc(a.id) + '"' + (a.id === st.cuenta ? " selected" : "") + ">" + esc(a.name) + " · " + textoSaldo(a) + "</option>";
       }).join("") + "</select></label>";
-      var opciones = st.regla === "HABIL" ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (k) { return [k, ordinal(k) + " día hábil"]; })
+      var opciones = st.regla === "HABIL" ? // Hasta 23: es lo máximo que puede tener un mes (31 días, empezando un lunes y sin feriados).
+        Array.apply(null, Array(23)).map(function (x, k) { return [k + 1, ordinal(k + 1) + " día hábil" + (k + 1 > 18 ? " (o el último hábil del mes)" : "")]; })
         : Array.apply(null, Array(31)).map(function (x, k) { return [k + 1, "Día " + (k + 1) + (k + 1 > 28 ? " (o el último del mes)" : "")]; });
       h += '<div class="chico" style="margin:12px 0 8px;font-weight:600;color:var(--fg)">Todos los meses</div>' +
         '<div class="segmento chicoSeg"><button data-h="regla" data-v="DIA" class="' + (st.regla === "DIA" ? "sel" : "") + '">Día del mes</button><button data-h="regla" data-v="HABIL" class="' + (st.regla === "HABIL" ? "sel" : "") + '">Día hábil</button></div>' +
