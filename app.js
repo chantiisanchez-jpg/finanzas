@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 20:59";
+  var VERSION = "11/12 21:02";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -1144,8 +1144,11 @@
           : '<div class="chico">' + (esteMes ? "Sin ingresos este mes" : "Sin ingresos en " + mesNombre(mes).toLowerCase()) + "</div>") +
         '<div class="entre chico" style="margin-top:6px"><span>' + (resta >= 0 ? "Restante" : "Gastaste e invertiste de más") + '</span><b class="' + (resta >= 0 ? "ingreso" : "gasto") + '">' + plata(resta, mon, true) + "</b></div>"
         : '<div class="chico" style="margin-top:12px">' + (esteMes ? "Todavía no hay movimientos este mes." : "No hay movimientos en " + mesNombre(mes).toLowerCase() + ".") + "</div>") + "</div>";
-    // Los movimientos van en Actividad; en el inicio, debajo de "Este mes", solo los recurrentes (pedido del usuario, 11/12/2026).
+    // Debajo de "Este mes", los recurrentes y después los últimos movimientos (pedido del usuario, 11/12/2026).
     h += seccionRecurrentes();
+    var ult = mezclar(data.transactions.filter(enFiltro).slice(0, 6), (data.exchanges || []).filter(function (x) { return cuentaEnFiltro(x.fromId) || cuentaEnFiltro(x.toId); }).slice(0, 6)).slice(0, 6);
+    h += '<div class="entre"><h2>Últimos movimientos</h2>' + (ult.length ? '<button class="link" data-acc="tab" data-tab="actividad">Ver todos</button>' : "") + "</div>";
+    h += '<div class="lista">' + (ult.length ? ult.map(function (e) { return fila(e, true); }).join("") : '<div class="vacio">Todavía no cargaste movimientos.<br>Tocá <b>Gasto</b>, <b>Ingreso</b> o <b>Importar</b> para empezar.</div>') + "</div>";
     return h;
   }
 
