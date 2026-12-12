@@ -9,7 +9,7 @@
   "use strict";
 
   var CLAVE = "finanzas_pro.data_v1";
-  var VERSION = "11/12 21:11";
+  var VERSION = "11/12 21:27";
   var CAT_GASTO = ["Alimentos", "Transporte", "Servicios", "Salud", "Entretenimiento", "Educación", "Hogar", "Otros"];
   var CAT_INGRESO = ["Sueldo", "Honorarios", "Ventas", "Inversiones", "Otros"];
   var COLORES = {
@@ -864,22 +864,60 @@
   // resumen con todo lo que se cargó y lo que no (y una notificación, si el usuario la permitió).
   var CLAVE_FERIADOS = "finanzas_pro.feriados";
   var procesandoRec = false;
+  // Feriados nacionales (incluye los puente) de 2021 a 2027, copiados de ArgentinaDatos el 11/12/2026, para que los días hábiles salgan
+  // bien aunque no haya conexión (pedido del usuario: el 1/1/2027 salía como hábil). Formato: "MM-DD" separados por espacio.
+  var FERIADOS_DESDE = 2021;   // el primer año que tiene ArgentinaDatos
+  var FERIADOS_AR = {
+    2021: "01-01 02-15 02-16 03-24 04-02 05-01 05-24 05-25 06-20 06-21 07-09 08-16 10-08 10-11 11-20 11-22 12-08 12-25",
+    2022: "01-01 02-28 03-01 03-24 04-02 04-15 05-01 05-18 05-25 06-17 06-20 07-09 08-15 09-02 10-07 10-10 11-20 11-21 12-08 12-09 12-20 12-25",
+    2023: "01-01 02-20 02-21 03-24 04-02 04-07 05-01 05-25 05-26 06-17 06-19 06-20 07-09 08-21 10-13 10-16 11-20 12-08 12-25",
+    2024: "01-01 02-12 02-13 03-24 03-29 04-01 04-02 05-01 05-25 06-17 06-20 06-21 07-09 08-17 10-11 10-12 11-18 12-08 12-25",
+    2025: "01-01 03-03 03-04 03-24 04-02 04-18 05-01 05-02 05-25 06-16 06-20 07-09 08-15 08-17 10-10 10-12 11-21 11-24 12-08 12-25",
+    2026: "01-01 02-16 02-17 03-23 03-24 04-02 04-03 05-01 05-25 06-15 06-20 07-09 07-10 08-17 10-12 11-09 11-23 12-07 12-08 12-25",
+    2027: "01-01 02-08 02-09 03-24 03-26 04-02 05-01 05-25 06-17 06-20 07-09 08-17 10-12 11-20 12-08 12-25"
+  };
+  /** Lo que se bajó de la API: { "2027": ["2027-01-01", …], _dia: "AAAA-MM-DD" (cuándo se revisó por última vez) }. */
   function feriadosGuardados() { try { return JSON.parse(localStorage.getItem(CLAVE_FERIADOS)) || {}; } catch (e) { return {}; } }
-  /** Trae los feriados nacionales de esos años (ArgentinaDatos) y los guarda; si no hay conexión, se usan los guardados. */
-  function cargarFeriados(anios) {
-    var g = feriadosGuardados(), faltan = anios.filter(function (a) { return !g[a]; });
-    return Promise.all(faltan.map(function (a) {
-      return jsonDe("https://api.argentinadatos.com/v1/feriados/" + a).then(function (l) {
-        g[a] = (l || []).map(function (f) { return f.fecha; }).filter(function (f) { return /^\d{4}-\d{2}-\d{2}$/.test(f); });
-      }).catch(function () {});
-    })).then(function () { try { localStorage.setItem(CLAVE_FERIADOS, JSON.stringify(g)); } catch (e) {} });
+  /** Los feriados de un año: los de la API si los hay (así entran los que se decretan después, como un puente nuevo o un
+      feriado por un hecho puntual), si no, los que vienen con la app. */
+  var cacheFeriados = {};
+  function feriadosDe(anio) {
+    if (cacheFeriados[anio]) return cacheFeriados[anio];
+    var g = feriadosGuardados()[anio], l = g && g.length ? g : (FERIADOS_AR[anio] ? FERIADOS_AR[anio].split(" ").map(function (md) { return anio + "-" + md; }) : []);
+    return (cacheFeriados[anio] = l);
   }
-  /** Día hábil: de lunes a viernes y que no sea feriado (sin la lista de feriados de ese año, solo se saltean sábados y domingos). */
+  /** Una vez por día, al abrir la app, revisa en ArgentinaDatos los feriados de todos los años que tenga. Si cambiaron,
+      se guardan y se vuelve a dibujar (cambian las próximas fechas de los recurrentes). */
+  function actualizarFeriados(forzar) {
+    var g = feriadosGuardados(), a = +hoy().slice(0, 4), cambio = false, alguno = false;
+    if (!forzar && g._dia === hoy()) return Promise.resolve(false);
+    /** Baja un año; devuelve si la API lo tiene. */
+    function bajar(y) {
+      return jsonDe("https://api.argentinadatos.com/v1/feriados/" + y).then(function (l) {
+        var f = (l || []).map(function (x) { return x.fecha; }).filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(x); }).sort();
+        if (!f.length) return false;
+        alguno = true;
+        if (JSON.stringify(f) !== JSON.stringify(feriadosDe(String(y)))) cambio = true;
+        g[y] = f; delete cacheFeriados[y];
+        return true;
+      }).catch(function () { return false; });   // sin conexión o año todavía no publicado: quedan los que había
+    }
+    /** Los años siguientes, de a uno, hasta el primero que la API todavía no tenga. */
+    function siguientes(y) { return y > a + 10 ? null : bajar(y).then(function (ok) { return ok ? siguientes(y + 1) : null; }); }
+    // Todos los años que tiene la API (desde 2021) hasta el que viene, y después los que haya publicados más adelante.
+    var anios = []; for (var y = FERIADOS_DESDE; y <= a + 1; y++) anios.push(y);
+    return Promise.all(anios.map(bajar)).then(function () { return siguientes(a + 2); }).then(function () {
+      if (alguno) g._dia = hoy();   // si no hubo conexión, se vuelve a intentar la próxima vez que se abra
+      try { localStorage.setItem(CLAVE_FERIADOS, JSON.stringify(g)); } catch (e) {}
+      cacheFeriados = {};
+      return cambio;
+    });
+  }
+  /** Día hábil: de lunes a viernes y que no sea feriado nacional. */
   function esHabil(f) {
     var p = f.split("-"), dia = new Date(+p[0], +p[1] - 1, +p[2]).getDay();
     if (dia === 0 || dia === 6) return false;
-    var l = feriadosGuardados()[p[0]];
-    return !(l && l.indexOf(f) >= 0);
+    return feriadosDe(p[0]).indexOf(f) < 0;
   }
   function diasDelMes(m) { return new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(); }
   /** La fecha en que toca un recurrente en el mes m ("AAAA-MM"). */
@@ -927,11 +965,9 @@
   function procesarRecurrentes() {
     if (procesandoRec || !data.recurrentes.length) return;
     procesandoRec = true;
-    var anios = {}; data.recurrentes.forEach(function (r) { pendientesRec(r).forEach(function (f) { anios[f.slice(0, 4)] = 1; }); });
-    // También el año que viene, para que la "próxima vez" de enero saltee los feriados.
-    anios[hoy().slice(0, 4)] = 1; anios[+hoy().slice(0, 4) + 1] = 1;
-    cargarFeriados(Object.keys(anios)).then(function () {
+    actualizarFeriados(false).then(function (cambio) {
       procesandoRec = false;
+      if (cambio && !hojaAbierta) render();   // un feriado nuevo puede mover la próxima fecha
       var cola = [];
       data.recurrentes.forEach(function (r) { pendientesRec(r).forEach(function (f) { cola.push({ r: r, f: f }); }); });
       var recs = recordatoriosRec();
